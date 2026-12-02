@@ -44,7 +44,10 @@ perl -pi -e 's/"screensaver": 150/"screensaver": 0/; s/"lock": 300/"lock": 0/' c
 # mouse after install, so USB approval stays off unless they turn it on in
 # Setup > Security. Left on, it locks them out of the very keyboard needed to
 # approve it.
-perl -pi -e 's/^systemctl enable usbguard\.service$/systemctl disable usbguard.service/' install/config/usb-authorization.sh
+# Upstream 4.5 removed USB approval altogether; then there is nothing to turn off.
+if [[ -f install/config/usb-authorization.sh ]]; then
+  perl -pi -e 's/^systemctl enable usbguard\.service$/systemctl disable usbguard.service/' install/config/usb-authorization.sh
+fi
 
 # Make the DecentralOS theme the default and put the node widget on the bar.
 perl -pi -e 's/omarchy-theme-set "Tokyo Night"/omarchy-theme-set "DecentralOS"/' install/user/theme.sh

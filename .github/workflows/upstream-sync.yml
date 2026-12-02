@@ -1,0 +1,84 @@
+name: Upstream Omarchy sync
+
+# When Omarchy or omarchy-iso publishes a release, try it against the DecentralOS
+# layer. A clean OS merge becomes a pull request into decentralos-src. A conflict
+# or a layer that no longer applies fails the run, which is the alert: GitHub
+# notifies the repository's watchers, and ALERT_WEBHOOK_URL is called if set.
+# Scheduled runs only happen once this file is on the default branch (release.sh).
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: os
+            repo: Decentral-America/DecentralOS
+            base: decentralos-src
+            upstream: omacom/omarchy
+          - name: iso
+            repo: Decentral-America/DecentralOS-iso
+            base: decentralos
+            upstream: omacom/omarchy-iso
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: decentralos-src
+          path: tools
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.base }}
+          path: target
+          fetch-depth: 0
+      - name: Try the latest upstream release
+        id: try
+        working-directory: target
+        run: |
+          # omarchy-iso tags its versions without publishing releases.
+          tag=$(gh api "repos/${{ matrix.upstream }}/releases/latest" -q .tag_name 2>/dev/null) ||
+            tag=$(gh api "repos/${{ matrix.upstream }}/tags" -q '.[0].name')
+          git fetch -q "https://github.com/${{ matrix.upstream }}.git" "refs/tags/$tag:refs/tags/upstream-$tag"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rc=0
+          bash ../tools/decentralos/upstream-check.sh HEAD "upstream-$tag" --keep-branch "upstream-sync/$tag" | tee result.txt || rc=$?
+          { echo "### ${{ matrix.upstream }} $tag"; echo '```'; cat result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Open a pull request for a clean OS merge
+        if: matrix.name == 'os'
+        working-directory: target
+        env:
+          TAG: ${{ steps.try.outputs.tag }}
+        run: |
+          branch="upstream-sync/$TAG"
+          git rev-parse -q --verify "$branch" >/dev/null || exit 0
+          git ls-remote --exit-code --heads origin "$branch" >/dev/null && exit 0
+          git push -q origin "$branch"
+          gh pr create --base "${{ matrix.base }}" --head "$branch" --title "Merge Omarchy $TAG" \
+            --body "Omarchy $TAG merges cleanly and the DecentralOS layer applies. After merging, run decentralos/release.sh."
+      - name: Alert
+        if: failure()
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          [[ -n $ALERT_WEBHOOK_URL ]] || exit 0
+          curl -fsS -H 'Content-Type: application/json' "$ALERT_WEBHOOK_URL" \
+            -d "{\"text\":\"DecentralOS upstream sync failed for ${{ matrix.upstream }}: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
