@@ -31,9 +31,11 @@ perl -pi -e 's/\b(\d\d-[a-z0-9-]*?)omarchy([a-z0-9-]*\.md)/$1decentralos$2/g' RE
 # Ship the DecentralChain node: make our package repository known to pacman and
 # add the node to the default package set. Our repository goes first, so the
 # DecentralOS builds of the OS packages win over upstream's on every update.
+siglevel="Optional TrustAll"
+[[ ! -f decentralos/keys/decentralos.asc ]] || siglevel="Required DatabaseRequired"
 for conf in $(git ls-files 'default/pacman/**pacman*.conf'); do
   grep -q '^\[decentralos\]' "$conf" && continue
-  perl -0pi -e 's/^\[omarchy\]/[decentralos]\nSigLevel = Optional TrustAll\nServer = https:\/\/github.com\/Decentral-America\/DecentralOS\/releases\/download\/packages\n\n[omarchy]/m' "$conf"
+  SIGLEVEL="$siglevel" perl -0pi -e 's/^\[omarchy\]/[decentralos]\nSigLevel = $ENV{SIGLEVEL}\nServer = https:\/\/github.com\/Decentral-America\/DecentralOS\/releases\/download\/packages\n\n[omarchy]/m' "$conf"
 done
 grep -qx 'decentralchain-node' install/omarchy-base.packages || echo 'decentralchain-node' >>install/omarchy-base.packages
 
@@ -44,7 +46,10 @@ perl -pi -e 's/"screensaver": 150/"screensaver": 0/; s/"lock": 300/"lock": 0/' c
 # mouse after install, so USB approval stays off unless they turn it on in
 # Setup > Security. Left on, it locks them out of the very keyboard needed to
 # approve it.
-perl -pi -e 's/^systemctl enable usbguard\.service$/systemctl disable usbguard.service/' install/config/usb-authorization.sh
+# Upstream 4.5 removed USB approval altogether; then there is nothing to turn off.
+if [[ -f install/config/usb-authorization.sh ]]; then
+  perl -pi -e 's/^systemctl enable usbguard\.service$/systemctl disable usbguard.service/' install/config/usb-authorization.sh
+fi
 
 # Make the DecentralOS theme the default and put the node widget on the bar.
 perl -pi -e 's/omarchy-theme-set "Tokyo Night"/omarchy-theme-set "DecentralOS"/' install/user/theme.sh

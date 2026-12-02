@@ -32,5 +32,5 @@ if ! ./build-os-packages.sh "$out"; then
   gh release download packages -R Decentral-America/DecentralOS -p 'omarchy-*.pkg.tar.zst' -D "$out" || true
 fi
 
-repo-add --remove "$out/decentralos.db.tar.zst" "$out"/*.pkg.tar.zst
+./sign-repo.sh "$out" "$base"
 echo "Repository ready in $out"

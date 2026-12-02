@@ -10,12 +10,16 @@ pkg=decentralchain-node
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/db/local"
+# Signatures are required from the first update after the repository key arrives.
+level="Optional TrustAll"
+[[ ! -f /usr/share/pacman/keyrings/decentralos.gpg ]] || level="Required DatabaseRequired"
 cat >"$work/pacman.conf" <<CONF
 [options]
 Architecture = auto
+RemoteFileSigLevel = $level
 
 [decentralos]
-SigLevel = Optional TrustAll
+SigLevel = $level
 Server = https://github.com/Decentral-America/DecentralOS/releases/download/packages
 CONF
 
@@ -25,7 +29,7 @@ current=$(pacman -Q "$pkg" | cut -d' ' -f2)
 
 if (($(vercmp "$new" "$current") > 0)); then
   echo "Updating $pkg $current -> $new"
-  pacman -U --noconfirm "$url"
+  pacman --config <(sed "s/^\[options\]/[options]\nRemoteFileSigLevel = $level/" /etc/pacman.conf) -U --noconfirm "$url"
 else
   echo "$pkg $current is up to date"
 fi
