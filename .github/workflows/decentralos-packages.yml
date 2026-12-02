@@ -32,20 +32,24 @@ jobs:
       - name: Build packages
         env:
           GH_TOKEN: ${{ github.token }}
+          DECENTRALOS_SIGNING_KEY: ${{ secrets.DECENTRALOS_SIGNING_KEY }}
         run: |
           chown -R build .
           sudo -u build git config --global --add safe.directory '*'
-          sudo -u build --preserve-env=GH_TOKEN bash decentralos/pkg/build-repo.sh /home/build/repo
+          sudo -u build --preserve-env=GH_TOKEN,DECENTRALOS_SIGNING_KEY bash decentralos/pkg/build-repo.sh /home/build/repo
       - name: Publish repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd /home/build/repo
           # Release assets can't be symlinks; pacman asks for decentralos.db.
-          for f in decentralos.db decentralos.files; do cp --remove-destination "$(readlink -f $f)" $f; done
+          for f in decentralos.db decentralos.files decentralos.db.sig decentralos.files.sig; do
+            [ ! -e "$f" ] || cp --remove-destination "$(readlink -f $f)" $f
+          done
+          shopt -s nullglob
           gh release view packages -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create packages -R "$GITHUB_REPOSITORY" --title "Package repository" --notes "pacman repository for DecentralOS. Not a versioned release."
-          gh release upload packages -R "$GITHUB_REPOSITORY" --clobber decentralos.db decentralos.files *.pkg.tar.zst
+          gh release upload packages -R "$GITHUB_REPOSITORY" --clobber decentralos.db decentralos.files decentralos.*.sig *.pkg.tar.zst *.pkg.tar.zst.sig
           # Drop packages the new database no longer lists.
           for asset in $(gh release view packages -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
             [ -e "$asset" ] || gh release delete-asset packages "$asset" -R "$GITHUB_REPOSITORY" --yes

@@ -1,7 +1,15 @@
 _units=(decentralchain-node.service decentralchain-node.path decentralos-dashboard.service
   decentralos-firewall.service decentralos-autologin.service decentralos-node-update.timer)
 
+_trust_repository() {
+  # Once the package ships the repository key, trust it and require signatures.
+  [[ -f usr/share/pacman/keyrings/decentralos.gpg ]] || return 0
+  pacman-key --populate decentralos
+  sed -i '/^\[decentralos\]/,/^Server/ s/^SigLevel.*/SigLevel = Required DatabaseRequired/' etc/pacman.conf
+}
+
 post_install() {
+  _trust_repository
   systemctl enable "${_units[@]}"
   # Not running under systemd while the OS is being installed; first boot starts everything.
   if [[ -d /run/systemd/system ]]; then

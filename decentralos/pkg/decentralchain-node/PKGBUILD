@@ -58,6 +58,13 @@ package() {
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" decentralchain-node.service decentralchain-node.path     decentralchain-node-reload.service decentralos-dashboard.service decentralos-firewall.service     decentralos-autologin.service decentralos-node-update.service decentralos-node-update.timer
   # The kiosk starts in every graphical session without per-user setup.
   install -Dm644 decentralos-kiosk.service "$pkgdir/usr/lib/systemd/user/decentralos-kiosk.service"
+  # The repository's public key, once one is committed (docs/package-signing.md).
+  local key=$startdir/../../keys/decentralos.asc
+  if [[ -f $key ]]; then
+    install -Dm644 "$key" "$pkgdir/usr/share/pacman/keyrings/decentralos.gpg"
+    gpg --batch --with-colons --show-keys "$key" | awk -F: '$1 == "fpr" { print $10 ":4:"; exit }' >decentralos-trusted
+    install -Dm644 decentralos-trusted "$pkgdir/usr/share/pacman/keyrings/decentralos-trusted"
+  fi
   install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
   ln -s ../decentralos-kiosk.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/decentralos-kiosk.service"
   install -Dm644 network.rules "$pkgdir/usr/share/polkit-1/rules.d/50-decentralos-network.rules"

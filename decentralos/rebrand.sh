@@ -31,9 +31,11 @@ perl -pi -e 's/\b(\d\d-[a-z0-9-]*?)omarchy([a-z0-9-]*\.md)/$1decentralos$2/g' RE
 # Ship the DecentralChain node: make our package repository known to pacman and
 # add the node to the default package set. Our repository goes first, so the
 # DecentralOS builds of the OS packages win over upstream's on every update.
+siglevel="Optional TrustAll"
+[[ ! -f decentralos/keys/decentralos.asc ]] || siglevel="Required DatabaseRequired"
 for conf in $(git ls-files 'default/pacman/**pacman*.conf'); do
   grep -q '^\[decentralos\]' "$conf" && continue
-  perl -0pi -e 's/^\[omarchy\]/[decentralos]\nSigLevel = Optional TrustAll\nServer = https:\/\/github.com\/Decentral-America\/DecentralOS\/releases\/download\/packages\n\n[omarchy]/m' "$conf"
+  SIGLEVEL="$siglevel" perl -0pi -e 's/^\[omarchy\]/[decentralos]\nSigLevel = $ENV{SIGLEVEL}\nServer = https:\/\/github.com\/Decentral-America\/DecentralOS\/releases\/download\/packages\n\n[omarchy]/m' "$conf"
 done
 grep -qx 'decentralchain-node' install/omarchy-base.packages || echo 'decentralchain-node' >>install/omarchy-base.packages
 

@@ -1,0 +1,20 @@
+name: Repository signing test
+
+on:
+  pull_request:
+    branches: [decentralos-src, main]
+    paths: ['decentralos/pkg/**', '.github/workflows/repo-signing-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed base-devel sudo git
+      - uses: actions/checkout@v4
+      - name: Signed repository is accepted, tampering is rejected
+        run: bash decentralos/pkg/test-signing.sh
