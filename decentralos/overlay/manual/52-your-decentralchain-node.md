@@ -6,10 +6,10 @@ You don't need to know any of that to run one. The node starts by itself every t
 
 ## Starting your node for the first time
 
-The first time DecentralOS starts, the dashboard fills the screen and offers two ways in:
+The first time DecentralOS starts, the dashboard fills the screen. Choose a network (Mainnet, or Testnet for trying things out with coins that have no value; Stagenet appears once it is launched), then pick one of two ways in:
 
-- **Start my node**: the dashboard shows 15 recovery words for a brand-new wallet. Write them on paper, in order, tick "I have written down all 15 words and stored them safely", and press the button.
-- **I already have a recovery phrase**: type the 15 words of a wallet you already have, and press "Use this phrase and start my node". Use this to move your node to a new computer, or to run it with a wallet you already use.
+- **A new wallet**: the dashboard shows 15 recovery words. Write them on paper, in order, tick "I have written down all 15 words and stored them safely", and press "Next: check my copy". Type back the four words it asks for and press "Start my node".
+- **I already have a recovery phrase: restore my wallet**: type the 15 words of a wallet you already have, and press "Restore this wallet and start my node". Use this to move your node to a new computer, or to run it with a wallet you already use.
 
 Read [Wallet & Recovery Phrase](53-wallet-and-recovery-phrase.md) before you choose: those 15 words are the only way back into the wallet.
 
@@ -17,7 +17,7 @@ You can do this from your phone instead of the box's own screen: see [Phone Pair
 
 ## Catching up with the network
 
-A new node starts at the very first block and downloads every block since then. The first time, this takes many hours. Leave the computer on and connected; there is nothing else to do. The dashboard shows how far along it is, and the node icon in the top bar shows whether it is in sync, catching up, or stopped. Hover over the icon for the current block and the number of other nodes it is connected to; click it to open the dashboard.
+If a chain snapshot is configured, a new node first downloads and verifies that ready-made copy of the blockchain, then catches up from there. Otherwise it starts at the very first block and downloads every block since then. The first time, this takes many hours. Leave the computer on and connected; there is nothing else to do. The dashboard shows how far along it is, and the node icon in the top bar shows whether it is in sync, catching up, or stopped. Hover over the icon for the current block and the number of other nodes it is connected to; click it to open the dashboard.
 
 Once the node has caught up, it stays in sync on its own, block by block.
 
@@ -40,7 +40,7 @@ Once a day, at a random time, the computer checks the DecentralOS package reposi
 
 A node takes part in creating blocks once it has at least 1,000 DCC behind it. That stake can be DCC held in the node's own wallet, DCC that other people lease to it, or both. Leased DCC never leave their owners' wallets: they only count towards your node, and their owners can take them back at any time.
 
-The "Earning rewards" section of the dashboard shows how much stake your node has. New stake counts after about 1,000 blocks, roughly 17 hours. Rewards arrive in the node's wallet.
+The "Earning rewards" section of the dashboard shows how much stake your node has, who is leasing to it, and the steps for funding it or leasing to it. New stake counts after about 1,000 blocks, roughly 17 hours. Rewards arrive in the node's wallet.
 
 ## From a terminal
 
@@ -52,6 +52,7 @@ The dashboard is the everyday view. For support, the `decentralos-node` command 
 | `decentralos-node status` | Show whether the node is running and in sync, its current block, peers and wallet address |
 | `decentralos-node logs` | Follow the node's log (`Ctrl + C` to stop) |
 | `decentralos-node seed` | Print the wallet's 15 recovery words (asks for your password) |
+| `decentralos-node label` | Print the setup Wi-Fi name, password and QR code for the label on the box (asks for your password) |
 
 ## When something is wrong
 

@@ -9,7 +9,7 @@ When you start a new node, the dashboard shows 15 words picked at random for you
 - **Anyone who has them can take the funds.** Nobody from DecentralChain or DecentralOS will ever ask for them. Never type them into a website, a chat or an email.
 - **They are the only way back in.** If the computer breaks or is wiped, the 15 words restore the wallet on a new one. Without them, the funds are gone for good.
 
-Write them on paper, in order, and keep the paper somewhere safe and private. Don't store them in a photo, a notes app or a cloud drive.
+Setup asks you to type four of them back before the node starts. Write them on paper, in order, and keep the paper somewhere safe and private. Don't store them in a photo, a notes app or a cloud drive.
 
 ## Seeing the words again
 
@@ -19,7 +19,7 @@ From a terminal, `decentralos-node seed` prints them after asking for your passw
 
 ## Restoring the wallet
 
-To run your node with a wallet you already have, for example after replacing the computer, choose "I already have a recovery phrase" when the dashboard first starts, and type the 15 words. The node then uses the same wallet, with the same address and balance.
+To run your node with a wallet you already have, for example after replacing the computer, choose "I already have a recovery phrase: restore my wallet" when the dashboard first starts, and type the 15 words. The dashboard checks that there are 15 and that each is a recovery word. The node then uses the same wallet, with the same address and balance.
 
 A computer whose node is already set up doesn't offer this. Restore onto a freshly installed DecentralOS.
 
