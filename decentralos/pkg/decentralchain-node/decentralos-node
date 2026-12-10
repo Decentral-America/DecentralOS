@@ -2,7 +2,7 @@
 
 # Check on this computer's DecentralChain node from a terminal. The owner's
 # everyday view is the dashboard (decentralos-node open); this is for support.
-# Usage: decentralos-node [open|status|logs|seed|bar]
+# Usage: decentralos-node [open|status|logs|seed|bar|label]
 
 set -euo pipefail
 
@@ -10,6 +10,8 @@ CONF=/etc/decentralchain/dcc.conf
 API_KEY_FILE=/etc/decentralchain/api-key
 SERVICE=decentralchain-node.service
 API=http://127.0.0.1:6869
+HOTSPOT_KEY_FILE=${DCC_DATA_DIR:-/var/lib/decentralchain}/hotspot-key
+HOTSPOT_SSID=DecentralOS-Setup
 DASHBOARD=http://127.0.0.1:6870/
 
 api() { curl -fsS --max-time 5 "$API$1" "${@:2}"; }
@@ -67,15 +69,29 @@ bar_status() {
   jq -cn --arg state "$state" --argjson height "$height" --argjson peers "${peers:-0}" --argjson behind "$behind" '{state: $state, height: $height, peers: $peers, behind: $behind}'
 }
 
+# The label for the box: the setup network, its key and a code a phone can scan.
+label() {
+  local key
+  if ! key=$(sudo cat "$HOTSPOT_KEY_FILE" 2>/dev/null) || [[ -z $key ]]; then
+    echo "No setup key yet. It is made when the dashboard first starts." >&2
+    return 1
+  fi
+  echo "DecentralNode setup Wi-Fi"
+  echo "Network:  $HOTSPOT_SSID"
+  echo "Password: $key"
+  qrencode -t UTF8 "WIFI:T:WPA;S:$HOTSPOT_SSID;P:$key;;"
+}
+
 case "${1:-}" in
   open | setup) open_dashboard ;;
   status) status ;;
   logs) journalctl -u "$SERVICE" -f -n 200 ;;
   seed) api /wallet/seed -H "X-API-Key: $(sudo cat "$API_KEY_FILE")" | jq -r .seed | unbase58 ;;
   bar) bar_status ;;
+  label) label ;;
   "") if [[ -n ${WAYLAND_DISPLAY:-} ]]; then open_dashboard; else status; fi ;;
   *)
-    echo "Usage: decentralos-node [open|status|logs|seed|bar]" >&2
+    echo "Usage: decentralos-node [open|status|logs|seed|bar|label]" >&2
     exit 1
     ;;
 esac

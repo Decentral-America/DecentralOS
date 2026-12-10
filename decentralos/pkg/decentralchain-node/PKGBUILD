@@ -1,15 +1,15 @@
 # Maintainer: Decentral America
 
 pkgname=decentralchain-node
-pkgver=1.7.0
-pkgrel=6
+pkgver=1.8.4
+pkgrel=1
 pkgdesc="DecentralChain blockchain node with first-boot setup for DecentralOS"
 arch=('any')
 url="https://github.com/Decentral-America/node-scala"
 license=('MIT')
-depends=('java-runtime-headless>=25' 'curl' 'jq' 'python' 'qrencode' 'iproute2' 'networkmanager' 'dnsmasq' 'avahi')
+depends=('java-runtime-headless>=25' 'curl' 'jq' 'python' 'qrencode' 'gnupg' 'iproute2' 'networkmanager' 'dnsmasq' 'avahi')
 makedepends=('git' 'sbt' 'java-environment>=25')
-backup=('etc/decentralchain/node.env')
+backup=('etc/decentralchain/node.env' 'etc/decentralchain/snapshot.env')
 install=decentralchain-node.install
 source=("node-scala::git+$url.git#tag=v$pkgver"
         'decentralchain-node'
@@ -34,8 +34,10 @@ source=("node-scala::git+$url.git#tag=v$pkgver"
         'sleep.conf'
         'seed-words.txt'
         'server.py'
+        'snapshot.py'
+        'snapshot.env'
         'index.html')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 build() {
   cd node-scala
@@ -47,12 +49,12 @@ package() {
   bsdtar -xf node-scala/node/target/universal/decentralchain*.tgz \
     --strip-components=1 -C "$pkgdir/usr/share/decentralchain"
 
-  for network in mainnet testnet; do
+  for network in mainnet testnet stagenet; do
     install -Dm644 "node-scala/node/decentralchain-$network.conf" "$pkgdir/usr/share/decentralchain/conf/$network.conf"
   done
   install -Dm644 seed-words.txt "$pkgdir/usr/share/decentralchain/seed-words.txt"
 
-  install -Dm644 -t "$pkgdir/usr/share/decentralos/dashboard" server.py index.html
+  install -Dm644 -t "$pkgdir/usr/share/decentralos/dashboard" server.py snapshot.py index.html
 
   install -Dm755 -t "$pkgdir/usr/bin" decentralchain-node decentralos-node decentralos-autologin decentralos-node-update
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" decentralchain-node.service decentralchain-node.path     decentralchain-node-reload.service decentralos-dashboard.service decentralos-firewall.service     decentralos-autologin.service decentralos-node-update.service decentralos-node-update.timer
@@ -64,6 +66,7 @@ package() {
   install -Dm644 hotspot-dns.conf "$pkgdir/etc/NetworkManager/dnsmasq-shared.d/decentralos.conf"
   install -Dm644 decentralchain-node.desktop "$pkgdir/usr/share/applications/decentralchain-node.desktop"
   install -Dm644 node.env "$pkgdir/etc/decentralchain/node.env"
+  install -Dm644 snapshot.env "$pkgdir/etc/decentralchain/snapshot.env"
   install -Dm644 sysusers.conf "$pkgdir/usr/lib/sysusers.d/decentralchain.conf"
   install -Dm644 tmpfiles.conf "$pkgdir/usr/lib/tmpfiles.d/decentralchain.conf"
   install -Dm644 sleep.conf "$pkgdir/usr/lib/systemd/sleep.conf.d/10-decentralchain.conf"
