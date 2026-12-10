@@ -20,8 +20,9 @@ sys.path.insert(0, PKG)
 GENESIS = {"mainnet": ("?", "3o8pGenesisMain"), "testnet": ("!", "5be1GenesisTest")}
 
 
-def chain_conf(chain_id, genesis):
-    return f'''dcc.blockchain.custom {{
+def chain_conf(chain_id, genesis, peers='"seed.example:6868"'):
+    return f'''dcc.network.known-peers = [{peers}]
+dcc.blockchain.custom {{
   address-scheme-character = "{chain_id}"
   genesis {{
     signature = "{genesis}"
@@ -48,7 +49,8 @@ class Base(unittest.TestCase):
         shutil.copy(os.path.join(PKG, "seed-words.txt"), os.path.join(self.root, "share"))
         for name, ident in GENESIS.items():
             self.put(f"share/conf/{name}.conf", chain_conf(*ident))
-        self.put("share/conf/stagenet.conf", chain_conf("S", "GENERATE_WITH_GenesisBlockGenerator"))
+        # As packaged: stagenet has a genesis block but no peers to sync from.
+        self.put("share/conf/stagenet.conf", chain_conf("S", "4ombGenesisStage", peers=""))
         self.s = load_server(self.root)
         self.commands = []
         self.nmcli = {}  # substring of a command line -> its output

@@ -47,6 +47,8 @@ CHAINS = {
     "testnet": {"label": "Testnet (test coins with no value)", "api": "https://testnet-node.decentralchain.io"},
     "stagenet": {"label": "Stagenet", "api": ""},
 }
+# A known-peers list with at least one entry, allowing comment lines before it.
+HAS_PEERS = re.compile(r'known-peers\s*=\s*\[(?:\s|#[^\n]*\n)*"')
 SERVICE = "decentralchain-node.service"
 # First-time setup without a cable or keyboard: the box offers its own Wi-Fi
 # network, the owner joins it from a phone and picks their home Wi-Fi there.
@@ -182,9 +184,10 @@ def chain_conf(name):
 
 
 def chain_available(name):
-    """Packaged, and with a real genesis block (stagenet has not been launched)."""
+    """Packaged, with a real genesis block and someone to sync from. Stagenet
+    has not been launched: its packaged conf has an empty peer list."""
     text = read(chain_conf(name))
-    return bool(text) and "GENERATE_WITH" not in text
+    return bool(text) and "GENERATE_WITH" not in text and bool(HAS_PEERS.search(text))
 
 
 def selected_chain():
