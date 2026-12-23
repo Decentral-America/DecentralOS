@@ -13,6 +13,8 @@ mkdir -p "$work/db/local"
 # Signatures are required from the first update after the repository key arrives.
 level="Optional TrustAll"
 [[ ! -f /usr/share/pacman/keyrings/decentralos.gpg ]] || level="Required DatabaseRequired"
+# Follow the release channel of this box's OS update channel.
+server=$(awk '/^\[/ { ours = ($0 == "[decentralos]") } ours && $1 == "Server" { print $3; exit }' /etc/pacman.conf)
 cat >"$work/pacman.conf" <<CONF
 [options]
 Architecture = auto
@@ -20,7 +22,7 @@ RemoteFileSigLevel = $level
 
 [decentralos]
 SigLevel = $level
-Server = https://github.com/Decentral-America/DecentralOS/releases/download/packages
+Server = ${server:-https://github.com/Decentral-America/DecentralOS/releases/download/packages}
 CONF
 
 pacman --config "$work/pacman.conf" --dbpath "$work/db" --disable-sandbox -Sy >/dev/null

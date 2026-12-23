@@ -35,9 +35,23 @@ siglevel="Optional TrustAll"
 [[ ! -f decentralos/keys/decentralos.asc ]] || siglevel="Required DatabaseRequired"
 for conf in $(git ls-files 'default/pacman/**pacman*.conf'); do
   grep -q '^\[decentralos\]' "$conf" && continue
-  SIGLEVEL="$siglevel" perl -0pi -e 's/^\[omarchy\]/[decentralos]\nSigLevel = $ENV{SIGLEVEL}\nServer = https:\/\/github.com\/Decentral-America\/DecentralOS\/releases\/download\/packages\n\n[omarchy]/m' "$conf"
+  # The OS rc channel takes DecentralOS release candidates; stable and edge take
+  # stable releases (docs/release-channels.md).
+  release=packages
+  [[ $conf != *pacman-rc.conf ]] || release=packages-rc
+  SIGLEVEL="$siglevel" RELEASE="$release" perl -0pi -e 's/^\[omarchy\]/[decentralos]\nSigLevel = $ENV{SIGLEVEL}\nServer = https:\/\/github.com\/Decentral-America\/DecentralOS\/releases\/download\/$ENV{RELEASE}\n\n[omarchy]/m' "$conf"
 done
 grep -qx 'decentralchain-node' install/omarchy-base.packages || echo 'decentralchain-node' >>install/omarchy-base.packages
+
+# DecentralOS publishes only the -dev OS packages, for every channel. Upstream's
+# stable and rc package names would be taken from [omarchy] and replace
+# DecentralOS with stock Omarchy.
+perl -pi -e 's/^(\s*packages=)\(omarchy omarchy-settings\)$/$1(omarchy-dev omarchy-settings-dev)/' bin/omarchy-channel-set
+# So the package names no longer tell the channels apart; the repositories do.
+grep -q 'edge) echo edge' bin/omarchy-channel-current ||
+  perl -0pi -e 's/; then\n  echo edge\nelif (pacman -Q omarchy omarchy-settings)/ || $1/;
+    s/# omarchy-dev \/ omarchy-settings-dev are only.*?its first token\)\.\n/# DecentralOS installs the -dev packages on every channel, so the configured\n# repositories tell the channels apart.\n/s;
+    s/^(\s*)rc\) echo rc ;;\n/$&$1edge) echo edge ;;\n/m' bin/omarchy-channel-current
 
 # A node appliance shows its dashboard all day: never blank or lock the screen.
 perl -pi -e 's/"screensaver": 150/"screensaver": 0/; s/"lock": 300/"lock": 0/' config/omarchy/shell.json

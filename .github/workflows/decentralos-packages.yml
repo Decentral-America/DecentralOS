@@ -1,13 +1,14 @@
 name: DecentralOS packages
 
 # Builds the DecentralOS pacman repository (node package plus our builds of the
-# OS packages) and publishes it as the assets of the `packages` release, which
-# is what the [decentralos] pacman repository on every device points at.
+# OS packages) and publishes it as the assets of a release, which the
+# [decentralos] pacman repository on devices points at: `packages` (stable) from
+# main, `packages-rc` from main-rc or any other ref (docs/release-channels.md).
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, main-rc]
 
 permissions:
   contents: write
@@ -20,6 +21,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container: archlinux:latest
+    env:
+      RELEASE: ${{ github.ref_name == 'main' && 'packages' || 'packages-rc' }}
     steps:
       - name: Install build tools
         run: |
@@ -36,7 +39,7 @@ jobs:
         run: |
           chown -R build .
           sudo -u build git config --global --add safe.directory '*'
-          sudo -u build --preserve-env=GH_TOKEN,DECENTRALOS_SIGNING_KEY bash decentralos/pkg/build-repo.sh /home/build/repo
+          sudo -u build --preserve-env=GH_TOKEN,DECENTRALOS_SIGNING_KEY,RELEASE bash decentralos/pkg/build-repo.sh /home/build/repo
       - name: Publish repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,10 +50,12 @@ jobs:
             [ ! -e "$f" ] || cp --remove-destination "$(readlink -f $f)" $f
           done
           shopt -s nullglob
-          gh release view packages -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create packages -R "$GITHUB_REPOSITORY" --title "Package repository" --notes "pacman repository for DecentralOS. Not a versioned release."
-          gh release upload packages -R "$GITHUB_REPOSITORY" --clobber decentralos.db decentralos.files decentralos.*.sig *.pkg.tar.zst *.pkg.tar.zst.sig
+          title="Package repository" flags=()
+          [ "$RELEASE" = packages ] || { title="Package repository (release candidates)"; flags=(--prerelease --latest=false); }
+          gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$RELEASE" -R "$GITHUB_REPOSITORY" "${flags[@]}" --title "$title" --notes "pacman repository for DecentralOS. Not a versioned release."
+          gh release upload "$RELEASE" -R "$GITHUB_REPOSITORY" --clobber decentralos.db decentralos.files decentralos.*.sig *.pkg.tar.zst *.pkg.tar.zst.sig
           # Drop packages the new database no longer lists.
-          for asset in $(gh release view packages -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
-            [ -e "$asset" ] || gh release delete-asset packages "$asset" -R "$GITHUB_REPOSITORY" --yes
+          for asset in $(gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
+            [ -e "$asset" ] || gh release delete-asset "$RELEASE" "$asset" -R "$GITHUB_REPOSITORY" --yes
           done

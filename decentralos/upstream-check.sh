@@ -40,6 +40,10 @@ if [[ -f decentralos/rebrand.sh ]]; then
     for conf in $(git ls-files 'default/pacman/**pacman*.conf'); do
       grep -q '^\[decentralos\]' "$conf" || broken+=("no [decentralos] repository in $conf")
     done
+    grep -q '/download/packages-rc$' default/pacman/pacman-rc.conf || broken+=("rc channel not mapped")
+    ! grep -q 'packages=(omarchy omarchy-settings)' bin/omarchy-channel-set ||
+      broken+=("channel switch installs stock Omarchy packages")
+    grep -q 'edge) echo edge' bin/omarchy-channel-current || broken+=("channel detection not applied")
     grep -qx decentralchain-node install/omarchy-base.packages || broken+=("node package not in the default set")
     if [[ -f install/config/usb-authorization.sh ]]; then
       grep -q '^systemctl disable usbguard\.service$' install/config/usb-authorization.sh ||
