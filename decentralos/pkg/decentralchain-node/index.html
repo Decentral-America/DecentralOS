@@ -56,6 +56,8 @@
       <div class="hero"><div><h3>Welcome. Let's start your node.</h3>
         <p>Choose a network, then save the 15 words below. They are the key to your wallet.</p></div></div>
       <label class="small dim">Network<select id="network"></select></label>
+      <label class="small dim">Choose a PIN or password, at least 6 characters. You need it to see the 15 words again.<input type="password" id="pin" autocomplete="new-password"></label>
+      <label class="small dim">Type it again<input type="password" id="pinAgain" autocomplete="new-password"></label>
       <div id="newWallet">
       <div id="words" class="words"></div>
       <div class="alert warn"><b>Write these words on paper, in order, and keep the paper safe.</b>
@@ -101,6 +103,8 @@
             <p class="mono small" id="address"></p></div>
         </div>
         <p id="seedBox" class="hide"><button class="ghost" id="showSeed">Show my 15 recovery words</button></p>
+        <div id="seedAsk" class="hide"><input type="password" id="seedPin" placeholder="Your PIN or password" autocomplete="off">
+          <p><button class="ghost" id="seedGo">Show them</button></p><div id="seedErr" class="small err"></div></div>
         <div id="seedWords" class="words"></div>
       </div>
 
@@ -184,8 +188,10 @@ $('saved').onchange = e => $('next').disabled = !e.target.checked;
 $('next').onclick = () => showWords(false);
 $('back').onclick = () => showWords(true);
 async function begin(body) {
-  $('setupErr').textContent = ''; $('start').disabled = $('startImport').disabled = true;
-  try { await api('/api/setup', {network: $('network').value, ...body}); refresh(); }
+  $('setupErr').textContent = '';
+  if ($('pin').value !== $('pinAgain').value) { $('setupErr').textContent = 'The two PIN or password entries differ.'; return; }
+  $('start').disabled = $('startImport').disabled = true;
+  try { await api('/api/setup', {network: $('network').value, pin: $('pin').value, ...body}); refresh(); }
   catch (e) { $('setupErr').textContent = e.message; if (e.message.includes('have changed')) { phraseLoaded = false; $('saved').checked = false; $('next').disabled = true; loadPhrase(); } }
   $('start').disabled = $('startImport').disabled = false;
 }
@@ -195,9 +201,13 @@ $('wayFund').onclick = () => pick('fund');
 $('wayLease').onclick = () => pick('lease');
 $('showImport').onclick = e => { e.preventDefault(); $('import').classList.toggle('hide'); };
 $('startImport').onclick = () => begin({phrase: $('phrase').value});
-$('showSeed').onclick = async () => {
+$('showSeed').onclick = () => {
   if ($('seedWords').innerHTML) { $('seedWords').innerHTML = ''; return; }
-  try { words($('seedWords'), (await api('/api/seed')).phrase); } catch (e) { $('seedWords').textContent = e.message; }
+  $('seedAsk').classList.toggle('hide'); $('seedErr').textContent = ''; $('seedPin').value = '';
+};
+$('seedGo').onclick = async () => {
+  const pin = $('seedPin').value; $('seedPin').value = ''; $('seedErr').textContent = '';
+  try { words($('seedWords'), (await api('/api/seed', {pin})).phrase); $('seedAsk').classList.add('hide'); } catch (e) { $('seedErr').textContent = e.message; }
 };
 
 async function scanWifi() {

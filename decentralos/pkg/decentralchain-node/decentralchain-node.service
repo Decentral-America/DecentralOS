@@ -4,12 +4,16 @@ Wants=network-online.target
 After=network-online.target
 # Written by `decentralos-node setup`; the node stays off until it has run.
 ConditionPathExists=/etc/decentralchain/dcc.conf
+# The wallet password and seed are encrypted before the node starts.
+Requires=decentralos-wallet-seal.service
+After=decentralos-wallet-seal.service
 
 [Service]
 Type=simple
 User=decentralchain
 Group=decentralchain
 EnvironmentFile=/etc/decentralchain/node.env
+LoadCredentialEncrypted=wallet.conf:/var/lib/decentralos/wallet.cred
 ExecStart=/usr/bin/decentralchain-node
 Restart=always
 RestartSec=10

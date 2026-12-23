@@ -2,7 +2,7 @@
 
 pkgname=decentralchain-node
 pkgver=1.8.4
-pkgrel=2
+pkgrel=3
 pkgdesc="DecentralChain blockchain node with first-boot setup for DecentralOS"
 arch=('any')
 url="https://github.com/Decentral-America/node-scala"
@@ -16,6 +16,9 @@ source=("node-scala::git+$url.git#tag=v$pkgver"
         'decentralos-node'
         'decentralos-autologin'
         'decentralos-node-update'
+        'decentralos-wallet-seal'
+        'decentralos-wallet-seal.service'
+        'decentralos-wallet-seal.path'
         'decentralchain-node.service'
         'decentralchain-node.path'
         'decentralchain-node-reload.service'
@@ -37,7 +40,7 @@ source=("node-scala::git+$url.git#tag=v$pkgver"
         'snapshot.py'
         'snapshot.env'
         'index.html')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 build() {
   cd node-scala
@@ -56,8 +59,8 @@ package() {
 
   install -Dm644 -t "$pkgdir/usr/share/decentralos/dashboard" server.py snapshot.py index.html
 
-  install -Dm755 -t "$pkgdir/usr/bin" decentralchain-node decentralos-node decentralos-autologin decentralos-node-update
-  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" decentralchain-node.service decentralchain-node.path     decentralchain-node-reload.service decentralos-dashboard.service decentralos-firewall.service     decentralos-autologin.service decentralos-node-update.service decentralos-node-update.timer
+  install -Dm755 -t "$pkgdir/usr/bin" decentralchain-node decentralos-node decentralos-autologin decentralos-node-update decentralos-wallet-seal
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" decentralchain-node.service decentralchain-node.path     decentralchain-node-reload.service decentralos-dashboard.service decentralos-firewall.service     decentralos-autologin.service decentralos-node-update.service decentralos-node-update.timer     decentralos-wallet-seal.service decentralos-wallet-seal.path
   # The kiosk starts in every graphical session without per-user setup.
   install -Dm644 decentralos-kiosk.service "$pkgdir/usr/lib/systemd/user/decentralos-kiosk.service"
   # The repository's public key, once one is committed (docs/package-signing.md).

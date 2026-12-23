@@ -1,5 +1,5 @@
 [Unit]
-Description=Open the DecentralChain node and dashboard ports
+Description=Open the DecentralChain node port to peers and the dashboard to the local network
 After=ufw.service
 
 [Service]
@@ -11,11 +11,24 @@ ExecStart=/usr/bin/ufw allow from 10.0.0.0/8 to any port 6870 proto tcp
 ExecStart=/usr/bin/ufw allow from 172.16.0.0/12 to any port 6870 proto tcp
 ExecStart=/usr/bin/ufw allow from 192.168.0.0/16 to any port 6870 proto tcp
 # Setup hotspot (the box hands out 10.42.0.x): addresses, name lookups and the page itself.
-ExecStart=/usr/bin/ufw allow 67/udp
+# A phone asking for its first address has none yet, so that rule names the broadcast address.
+ExecStart=/usr/bin/ufw allow to 255.255.255.255 port 67 proto udp
+ExecStart=/usr/bin/ufw allow from 10.42.0.0/24 to any port 67 proto udp
 ExecStart=/usr/bin/ufw allow from 10.42.0.0/24 to any port 53
 ExecStart=/usr/bin/ufw allow from 10.42.0.0/24 to any port 80 proto tcp
 # decentralos.local name on the home network.
-ExecStart=/usr/bin/ufw allow 5353/udp
+ExecStart=/usr/bin/ufw allow from 10.0.0.0/8 to any port 5353 proto udp
+ExecStart=/usr/bin/ufw allow from 172.16.0.0/12 to any port 5353 proto udp
+ExecStart=/usr/bin/ufw allow from 192.168.0.0/16 to any port 5353 proto udp
+# LocalSend, which the OS opens to any address: home and office networks only.
+ExecStart=/usr/bin/ufw allow from 10.0.0.0/8 to any port 53317
+ExecStart=/usr/bin/ufw allow from 172.16.0.0/12 to any port 53317
+ExecStart=/usr/bin/ufw allow from 192.168.0.0/16 to any port 53317
+# Take out rules open to any address, left by the OS install or an earlier version.
+ExecStart=-/usr/bin/ufw delete allow 67/udp
+ExecStart=-/usr/bin/ufw delete allow 5353/udp
+ExecStart=-/usr/bin/ufw delete allow 53317/udp
+ExecStart=-/usr/bin/ufw delete allow 53317/tcp
 
 [Install]
 WantedBy=multi-user.target

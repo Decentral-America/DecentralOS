@@ -5,7 +5,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 
-from support import Web
+from support import PIN, Web
 
 PHONE = "192.168.1.50"
 HOT = "10.42.0.23"
@@ -44,11 +44,12 @@ class Pairing(Web):
         self.assertEqual(self.request("/api/setup", raw=b"[1]")[0], 400)
 
     def test_recovery_phrase_only_on_the_box_screen(self):
-        self.assertEqual(self.get("/api/seed", peer=PHONE, cookie="dos=" + self.s.token())[0], 403)
+        self.assertEqual(self.post("/api/seed", {"pin": PIN}, peer=PHONE, cookie="dos=" + self.s.token())[0], 403)
 
     def test_seed_is_decoded_for_the_box_screen(self):
         self.s.node = lambda path, **kw: {"seed": self.s.base58(b"alpha beta")}
-        self.assertEqual(self.get("/api/seed"), (200, {"phrase": "alpha beta"}))
+        self.s.set_owner_secret(PIN)
+        self.assertEqual(self.post("/api/seed", {"pin": PIN}), (200, {"phrase": "alpha beta"}))
 
     def test_paired_phone_cannot_change_wifi(self):
         cookie = "dos=" + self.s.token()
@@ -82,7 +83,7 @@ class HotspotClients(Web):
         self.assertNotIn("hotspot_key", j)
         _, p = self.get("/api/setup/phrase", peer=HOT)
         words = {str(i): p["phrase"].split()[i - 1] for i in p["confirm"]}
-        code, headers, _ = self.request("/api/setup", {"words": words}, peer=HOT)
+        code, headers, _ = self.request("/api/setup", {"words": words, "pin": PIN}, peer=HOT)
         self.assertEqual(code, 200)
         self.assertIn("dos=" + self.s.token(), headers["Set-Cookie"])
 

@@ -1,0 +1,8 @@
+[Unit]
+Description=Encrypt new DecentralChain wallet secrets as soon as they are written
+
+[Path]
+PathExists=/etc/decentralchain/wallet.conf
+
+[Install]
+WantedBy=multi-user.target
