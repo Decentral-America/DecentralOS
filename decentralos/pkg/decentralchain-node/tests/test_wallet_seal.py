@@ -76,6 +76,7 @@ class Seal(unittest.TestCase):
             self.put(name, LEGACY)
             self.ok()
             conf = self.read(name)
+            self.assertEqual(os.stat(os.path.join(self.etc, name)).st_mode & 0o777, 0o640)
             self.assertNotIn("0f1e2d", conf)
             self.assertNotIn("3yZe7d", conf)
             self.assertIn(INCLUDE, conf)

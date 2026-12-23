@@ -9,11 +9,13 @@ When you start a new node, the dashboard shows 15 words picked at random for you
 - **Anyone who has them can take the funds.** Nobody from DecentralChain or DecentralOS will ever ask for them. Never type them into a website, a chat or an email.
 - **They are the only way back in.** If the computer breaks or is wiped, the 15 words restore the wallet on a new one. Without them, the funds are gone for good.
 
-Setup asks you to type four of them back before the node starts. Write them on paper, in order, and keep the paper somewhere safe and private. Don't store them in a photo, a notes app or a cloud drive.
+Setup also asks you to choose a PIN or password of at least 6 characters, and to type four of the words back before the node starts. Write them on paper, in order, and keep the paper somewhere safe and private. Don't store them in a photo, a notes app or a cloud drive.
 
 ## Seeing the words again
 
-On the box's own screen, the "Your wallet" section of the dashboard has a "Show my 15 recovery words" button. It works only on the box itself: a paired phone can't show them, by design.
+On the box's own screen, the "Your wallet" section of the dashboard has a "Show my 15 recovery words" button. It asks for the PIN or password you chose at setup. It works only on the box itself: a paired phone can't show them, by design. After five wrong tries you have to wait before the next one, longer each time.
+
+If you forgot the PIN or password, or your box was set up before there was one, run `decentralos-node pin` in a terminal to set a new one. It asks for your computer password.
 
 From a terminal, `decentralos-node seed` prints them after asking for your password.
 

@@ -9,6 +9,8 @@
 # phrase does that.
 
 set -euo pipefail
+# Nothing written here is ever readable by other accounts, not even for a moment.
+umask 027
 
 conf_dir=${DCC_CONF_DIR:-/etc/decentralchain}
 sealed=${DCC_SEALED_WALLET:-/var/lib/decentralos/wallet.cred}

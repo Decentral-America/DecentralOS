@@ -2,7 +2,7 @@
 
 # Check on this computer's DecentralChain node from a terminal. The owner's
 # everyday view is the dashboard (decentralos-node open); this is for support.
-# Usage: decentralos-node [open|status|logs|seed|bar|label]
+# Usage: decentralos-node [open|status|logs|seed|pin|bar|label]
 
 set -euo pipefail
 
@@ -87,11 +87,12 @@ case "${1:-}" in
   status) status ;;
   logs) journalctl -u "$SERVICE" -f -n 200 ;;
   seed) api /wallet/seed -H "X-API-Key: $(sudo cat "$API_KEY_FILE")" | jq -r .seed | unbase58 ;;
+  pin) sudo -u decentralchain python3 /usr/share/decentralos/dashboard/server.py set-pin ;;
   bar) bar_status ;;
   label) label ;;
   "") if [[ -n ${WAYLAND_DISPLAY:-} ]]; then open_dashboard; else status; fi ;;
   *)
-    echo "Usage: decentralos-node [open|status|logs|seed|bar|label]" >&2
+    echo "Usage: decentralos-node [open|status|logs|seed|pin|bar|label]" >&2
     exit 1
     ;;
 esac

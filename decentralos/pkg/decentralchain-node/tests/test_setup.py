@@ -3,7 +3,7 @@
 import os
 import unittest
 
-from support import Web
+from support import PIN, Web
 
 
 class Backup(Web):
@@ -62,7 +62,7 @@ class Backup(Web):
 
     def test_restore_normalises_spacing_and_capitals(self):
         good = " ".join(self.s.word_list()[:15])
-        self.assertEqual(self.post("/api/setup", {"phrase": "  " + good.title().replace(" ", " \n ")})[0], 200)
+        self.assertEqual(self.post("/api/setup", {"phrase": "  " + good.title().replace(" ", " \n "), "pin": PIN})[0], 200)
         self.assertEqual(self.seed(), good)
 
     def test_files_are_private(self):

@@ -17,6 +17,7 @@ from http.server import ThreadingHTTPServer
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PKG)
 
+PIN = "482913"  # the owner secret tests set up a box with
 GENESIS = {"mainnet": ("?", "3o8pGenesisMain"), "testnet": ("!", "5be1GenesisTest")}
 
 
@@ -128,7 +129,7 @@ class Web(Base):
     def confirm_body(self, **extra):
         _, j = self.get("/api/setup/phrase")
         words = j["phrase"].split()
-        return dict({"words": {str(p): words[p - 1] for p in j["confirm"]}}, **extra)
+        return dict({"words": {str(p): words[p - 1] for p in j["confirm"]}, "pin": PIN}, **extra)
 
     def setup_box(self, **extra):
         code, j = self.post("/api/setup", self.confirm_body(**extra))

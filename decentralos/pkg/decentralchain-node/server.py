@@ -10,6 +10,7 @@ Runs as the unprivileged `decentralchain` user. It never needs root: it writes
 the node's config, and a systemd path unit restarts the node when that changes.
 """
 
+import getpass
 import hashlib
 import ipaddress
 import json
@@ -43,6 +44,10 @@ API_KEY_FILE = os.path.join(CONF_DIR, "api-key")
 SECRET_FILE = os.path.join(CONF_DIR, "wallet.conf")
 SECRET_CREDENTIAL = "/run/credentials/decentralchain-node.service/wallet.conf"
 TOKEN_FILE = os.path.join(DATA_DIR, "dashboard-token")
+# The owner's PIN or password, hashed, and the count of wrong tries. It guards the recovery phrase.
+OWNER_FILE = os.path.join(DATA_DIR, "owner-secret")
+SECRET_LENGTH = range(6, 129)
+FREE_TRIES = 5  # wrong entries before each further one has to wait
 NODE_API = "http://127.0.0.1:6869"
 # The networks the owner can choose at setup. "api" is the public node used to show the wider network.
 CHAINS = {
@@ -180,6 +185,44 @@ def hotspot_key():
             key = "".join(secrets.choice(KEY_ALPHABET) for _ in range(12))
             write_private(HOTSPOT_KEY_FILE, key + "\n")
         return key
+
+
+def owner_hash(secret, salt):
+    return hashlib.scrypt(secret.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def secret_problem(secret):
+    if isinstance(secret, str) and len(secret) in SECRET_LENGTH:
+        return ""
+    return f"Choose a PIN or password of at least {SECRET_LENGTH.start} characters."
+
+
+def set_owner_secret(secret):
+    salt = secrets.token_bytes(16)
+    write_private(OWNER_FILE, json.dumps({"salt": salt.hex(), "hash": owner_hash(secret, salt).hex(),
+                                          "fails": 0, "until": 0}))
+
+
+def check_owner_secret(secret):
+    """(200, "") for the right secret, else the status and reason. Wrong tries are
+    counted on disk, so restarting the box does not reset them. Callers serialise."""
+    try:
+        saved = json.loads(read(OWNER_FILE))
+        salt, expected = bytes.fromhex(saved["salt"]), bytes.fromhex(saved["hash"])
+    except (ValueError, KeyError):
+        return 403, "No PIN or password is set yet. In a terminal on this box, run: decentralos-node pin"
+    wait = saved["until"] - time.time()
+    if wait > 0:
+        return 429, f"Too many wrong tries. Try again in {int(wait // 60) + 1} minutes."
+    if isinstance(secret, str) and secrets.compare_digest(owner_hash(secret, salt), expected):
+        saved.update(fails=0, until=0)
+        write_private(OWNER_FILE, json.dumps(saved))
+        return 200, ""
+    saved["fails"] += 1
+    if saved["fails"] >= FREE_TRIES:  # one minute, doubling up to an hour
+        saved["until"] = time.time() + min(3600, 60 * 2 ** min(saved["fails"] - FREE_TRIES, 6))
+    write_private(OWNER_FILE, json.dumps(saved))
+    return 403, "That PIN or password is not right."
 
 
 def chain_conf(name):
@@ -775,14 +818,6 @@ class Handler(BaseHTTPRequestHandler):
                     Handler.pending_phrase = new_phrase()
                     Handler.pending_positions = sorted(secrets.SystemRandom().sample(range(1, 16), CONFIRM_WORDS))
                 return self.json({"phrase": Handler.pending_phrase, "confirm": Handler.pending_positions})
-        if url.path == "/api/seed":
-            if not self.local():
-                return self.json({"error": "The recovery phrase can only be shown on the box's own screen."}, 403)
-            try:
-                seed = node("/wallet/seed", key=read(API_KEY_FILE))["seed"]
-                return self.json({"phrase": unbase58(seed).decode(errors="replace")})
-            except Exception:
-                return self.json({"error": "The node is not running yet. Try again in a minute."}, 503)
         if url.path == "/api/wifi":
             if not self.near():
                 return self.json({"error": "local only"}, 403)
@@ -805,6 +840,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "bad request"}, 400)
         if url.path == "/api/setup":
             return self.do_setup(body)
+        if url.path == "/api/seed":
+            return self.do_seed(body)
         if url.path == "/api/wifi":
             if not self.near():
                 return self.json({"error": "local only"}, 403)
@@ -814,6 +851,20 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=join_wifi, args=(ssid, password), daemon=True).start()
             return self.json({"ok": True})
         self.send(404, "{}")
+
+    def do_seed(self, body):
+        """The recovery phrase: on the box's own screen, and only to someone who knows the owner's secret."""
+        if not self.local():
+            return self.json({"error": "The recovery phrase can only be shown on the box's own screen."}, 403)
+        with self.lock:
+            code, problem = check_owner_secret(body.get("pin"))
+        if problem:
+            return self.json({"error": problem}, code)
+        try:
+            seed = node("/wallet/seed", key=read(API_KEY_FILE))["seed"]
+            return self.json({"phrase": unbase58(seed).decode(errors="replace")})
+        except Exception:
+            return self.json({"error": "The node is not running yet. Try again in a minute."}, 503)
 
     def do_setup(self, body):
         """A new wallet needs words of its phrase typed back; a restored one needs a well-formed phrase."""
@@ -835,13 +886,30 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"error": "The recovery words have changed. Write down the words now shown."}, 409)
                 if not backup_confirmed(phrase, Handler.pending_positions, body.get("words")):
                     return self.json({"error": "Those words do not match. Check your paper copy and try again."}, 400)
+            if secret_problem(body.get("pin")):
+                return self.json({"error": secret_problem(body.get("pin"))}, 400)
             headers = [self.pairing_cookie()] if self.on_hotspot() else []  # stays the owner once set up
+            set_owner_secret(body["pin"])
             provision(phrase, name)
             Handler.pending_phrase = None
         return self.json({"ok": True}, headers=headers)
 
 
+def set_pin_command():
+    """`decentralos-node pin`: for a box set up before there was a PIN, or a forgotten one."""
+    ask = getpass.getpass if sys.stdin.isatty() else lambda prompt: sys.stdin.readline().rstrip("\n")
+    first, second = ask("New PIN or password: "), ask("Type it again: ")
+    problem = secret_problem(first) or ("" if first == second else "The two entries differ.")
+    if problem:
+        sys.exit(problem)
+    set_owner_secret(first)
+    print("Saved.")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["set-pin"]:
+        set_pin_command()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         assert keccak256(b"").hex() == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
         assert base58(b"hello world") == "StV1DL6CwTryKyV" and unbase58("StV1DL6CwTryKyV") == b"hello world"
