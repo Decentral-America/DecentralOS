@@ -34,8 +34,11 @@ class Seal(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "bin"))
         self.stub("setpriv", 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
         # "encrypts" by base64, so the test can see what went in
-        self.stub("systemd-creds", '[[ $1 == encrypt && $2 == --name=wallet.conf && $3 == - ]] || exit 9\n'
-                                   '[[ -z ${FAIL_SEAL:-} ]] || exit 1\nbase64 >"$4"')
+        self.stub("systemd-creds", '[[ $2 == --name=wallet.conf ]] || exit 9\n'
+                                   'if [[ $1 == decrypt ]]; then base64 -d <"$3"; exit; fi\n'
+                                   '[[ $1 == encrypt && $3 == - ]] || exit 9\n'
+                                   '[[ -z ${FAIL_SEAL:-} ]] || exit 1\n'
+                                   'if [[ -n ${BAD_SEAL:-} ]]; then echo other | base64 >"$4"; else base64 >"$4"; fi')
 
     def stub(self, name, body):
         path = os.path.join(self.root, "bin", name)
@@ -95,6 +98,13 @@ class Seal(unittest.TestCase):
         self.put("dcc.conf", LEGACY)
         self.assertNotEqual(self.seal(FAIL_SEAL="1").returncode, 0)
         self.assertEqual(self.read("dcc.conf"), LEGACY)
+        self.assertFalse(os.path.exists(self.sealed))
+
+    def test_unreadable_encrypted_copy_keeps_the_plain_one(self):
+        self.put("dcc.conf", LEGACY)
+        self.assertNotEqual(self.seal(BAD_SEAL="1").returncode, 0)
+        self.assertEqual(self.read("dcc.conf"), LEGACY)
+        self.assertTrue(os.path.exists(os.path.join(self.etc, "wallet.conf")))
         self.assertFalse(os.path.exists(self.sealed))
 
     def test_box_not_set_up_is_left_alone(self):

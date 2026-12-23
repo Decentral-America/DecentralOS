@@ -31,6 +31,8 @@ write_as_node() {
 seal() {
   install -d -m 700 "$(dirname "$sealed")"
   as_node cat "$secret" | systemd-creds encrypt --name=wallet.conf - "$sealed.tmp"
+  # The plain copy goes only if the encrypted one reads back identical.
+  systemd-creds decrypt --name=wallet.conf "$sealed.tmp" - | cmp -s - <(as_node cat "$secret")
   mv "$sealed.tmp" "$sealed"
   as_node rm -f "$conf_dir/wallet.conf"
 }
