@@ -18,11 +18,11 @@ The node wallet's DCC balance and address, with a QR code for the address so a p
 
 ## Earning rewards
 
-How much stake your node has, out of the 1,000 DCC it needs to take part in creating blocks. Once it has enough, this section says "Your node has enough stake and takes part in creating blocks." See [earning rewards](52-your-decentralchain-node.md#earning-rewards).
+How much stake your node has, out of the 1,000 DCC it needs to take part in creating blocks. Once it has enough, this section says "Your node has enough stake and takes part in creating blocks." While it is short, it offers step-by-step guides for sending DCC to the node or leasing to it, and it lists the active leases to your node. See [earning rewards](52-your-decentralchain-node.md#earning-rewards).
 
 ## The DecentralChain network
 
-The latest blocks and transactions on the DecentralChain network, read from the public Mainnet node. It's shown even while your own node is still catching up or starting, so you always see what the network is doing.
+The latest blocks and transactions on the DecentralChain network, read from the public node of the network you chose at setup. It's shown even while your own node is still catching up or starting, so you always see what the network is doing.
 
 ## Use your phone
 

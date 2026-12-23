@@ -23,14 +23,14 @@ A paired phone sees everything the dashboard shows, and can start the node durin
 
 A brand-new DecentralOS computer with no network cable and no saved Wi-Fi starts its own setup Wi-Fi network, so you can connect it from your phone:
 
-1. On your phone, join the Wi-Fi network **DecentralOS-Setup** with the password **decentralchain**. The dashboard's "Connect this box" section also shows a QR code that joins it in one scan.
+1. On your phone, join the Wi-Fi network **DecentralOS-Setup** with this box's own password, shown on its screen and on its label. The dashboard's "Connect this box" section also shows a QR code that joins it in one scan.
 2. A page opens by itself. If it doesn't, open a browser on the phone and go to any address.
 3. Choose your home Wi-Fi, enter its password and press "Join Wi-Fi". Joining takes about half a minute.
 4. The setup network then switches off. Put your phone back on your home Wi-Fi and open the link the page showed you. It uses the name `decentralos.local`, so it keeps working even if the box's address changes.
 
 If the box can't join your Wi-Fi, for example because of a mistyped password, it forgets that network and the setup network comes back. Join it again and retry.
 
-The setup network's password is the same on every DecentralOS computer, so finish setup soon after you start it. The setup network turns off for good once the box has a cable or a saved Wi-Fi.
+Every box makes its own password the first time it starts. The setup network turns off once the box is on a network, and after setup it does not come back. On a box that is already set up, a phone on the setup network that was never paired can only connect the box to Wi-Fi.
 
 ## Unpairing every phone
 

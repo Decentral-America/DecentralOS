@@ -54,17 +54,25 @@
   <section id="setup" class="hide">
     <div class="card">
       <div class="hero"><div><h3>Welcome. Let's start your node.</h3>
-        <p>One step: save the 15 words below. They are the key to your wallet.</p></div></div>
+        <p>Choose a network, then save the 15 words below. They are the key to your wallet.</p></div></div>
+      <label class="small dim">Network<select id="network"></select></label>
+      <div id="newWallet">
       <div id="words" class="words"></div>
       <div class="alert warn"><b>Write these words on paper, in order, and keep the paper safe.</b>
         They are the only way to recover your wallet if this box breaks, and anyone who has them can take your funds. Nobody from DecentralChain will ever ask for them.</div>
       <label class="check"><input type="checkbox" id="saved"><span>I have written down all 15 words and stored them safely.</span></label>
-      <button id="start" disabled>Start my node</button>
+      <button id="next" disabled>Next: check my copy</button>
+      </div>
+      <div id="confirm" class="hide">
+        <p>Type these words from your paper copy.</p>
+        <div id="confirmFields"></div>
+        <p><button id="start">Start my node</button> <button class="ghost" id="back">Show the words again</button></p>
+      </div>
       <div id="setupErr" class="err"></div>
-      <p class="small dim" style="margin-top:22px"><a href="#" id="showImport" style="color:var(--dim)">I already have a recovery phrase</a></p>
+      <p class="small dim" style="margin-top:22px"><a href="#" id="showImport" style="color:var(--dim)">I already have a recovery phrase: restore my wallet</a></p>
       <div id="import" class="hide">
-        <textarea id="phrase" rows="3" placeholder="Type your existing recovery phrase"></textarea>
-        <p><button id="startImport" class="ghost">Use this phrase and start my node</button></p>
+        <textarea id="phrase" rows="3" placeholder="Type your 15 recovery words, separated by spaces" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <p><button id="startImport" class="ghost">Restore this wallet and start my node</button></p>
       </div>
     </div>
   </section>
@@ -100,7 +108,15 @@
         <div class="big"><span id="stake">0</span> <span class="dim" style="font-size:17px">of <span id="needed">1,000</span> DCC</span></div>
         <div class="bar"><i id="stakeBar" style="background:var(--ok)"></i></div>
         <p class="small" id="stakeText"></p>
-        <p class="small dim" style="margin-bottom:0">To add stake, send DCC to the wallet address shown here, or have others <b>lease</b> their DCC to it from a DecentralChain wallet. Leased coins stay in their owner's wallet. New stake starts counting after about 1,000 blocks.</p>
+        <p class="small dim" id="leasedIn"></p>
+        <table id="leases"></table>
+        <div id="guide" class="small">
+          <p><b>Choose one way to reach the stake:</b></p>
+          <p><button class="ghost" id="wayFund">Fund the node</button> <button class="ghost" id="wayLease">Lease to the node</button></p>
+          <ol id="stepsFund" class="hide"><li>Open a DecentralChain wallet that holds your DCC.</li><li>Send DCC to the node address (scan the code in Your wallet, or copy it below).</li><li>Wait about 1,000 blocks. The node starts forging by itself once it is synced.</li></ol>
+          <ol id="stepsLease" class="hide"><li>Open a DecentralChain wallet that holds your DCC and choose Leasing.</li><li>Start a lease with the node address as the recipient. The coins stay yours and you can cancel at any time.</li><li>Wait about 1,000 blocks. The lease appears here and the node starts forging once it is synced.</li></ol>
+          <p class="mono" id="forgeAddress"></p>
+        </div>
       </div>
 
     </div>
@@ -126,7 +142,7 @@
         <div class="row">
           <div class="qr"><img id="hotQr" alt=""></div>
           <div class="small" style="flex:1;min-width:180px">
-            <p style="margin-top:0"><b>With your phone:</b> scan this code, or join the Wi-Fi network <b>DecentralOS-Setup</b> with the password <b>decentralchain</b>. A page opens where you choose your home Wi-Fi.</p>
+            <p style="margin-top:0"><b>With your phone:</b> scan this code, or join the Wi-Fi network <b>DecentralOS-Setup</b> with the password <b id="hotKey"></b>. A page opens where you choose your home Wi-Fi.</p>
             <p style="margin-bottom:0"><b>Or with a cable:</b> plug the box into your router. Nothing else to do.</p>
           </div>
         </div>
@@ -152,18 +168,31 @@ const num = n => Number(n).toLocaleString('en-US', {maximumFractionDigits: 2});
 const words = (el, phrase) => { el.innerHTML = ''; phrase.split(' ').forEach((w, i) => { const s = document.createElement('span'); s.innerHTML = '<i>' + (i + 1) + '</i>'; s.append(w); el.append(s); }); };
 const ago = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + ' days ' + h + ' hours' : h ? h + ' hours ' + m + ' minutes' : m + ' minutes'; };
 
-let phraseLoaded = false, qrFor = '', pairFor = '', wifiLoaded = false, joining = 0, viaHotspot = false, homeLink = '', hotQr = false;
+let way = '', positions = [], phraseLoaded = false, qrFor = '', pairFor = '', wifiLoaded = false, joining = 0, viaHotspot = false, homeLink = '', hotQr = false;
 
 async function loadPhrase() {
   if (phraseLoaded) return; phraseLoaded = true;
-  try { words($('words'), (await api('/api/setup/phrase')).phrase); } catch (e) { phraseLoaded = false; }
+  try {
+    const j = await api('/api/setup/phrase'); words($('words'), j.phrase); positions = j.confirm;
+    $('confirmFields').innerHTML = '';
+    positions.forEach(p => { const i = document.createElement('input'); i.type = 'text'; i.id = 'w' + p; i.placeholder = 'Word number ' + p; i.autocomplete = 'off'; i.autocapitalize = 'off'; i.spellcheck = false; $('confirmFields').append(i); });
+    showWords(true);
+  } catch (e) { phraseLoaded = false; }
 }
-$('saved').onchange = e => $('start').disabled = !e.target.checked;
+const showWords = on => { $('newWallet').classList.toggle('hide', !on); $('confirm').classList.toggle('hide', on); };
+$('saved').onchange = e => $('next').disabled = !e.target.checked;
+$('next').onclick = () => showWords(false);
+$('back').onclick = () => showWords(true);
 async function begin(body) {
-  $('setupErr').textContent = ''; $('start').disabled = true;
-  try { await api('/api/setup', body); refresh(); } catch (e) { $('setupErr').textContent = e.message; $('start').disabled = !$('saved').checked; }
+  $('setupErr').textContent = ''; $('start').disabled = $('startImport').disabled = true;
+  try { await api('/api/setup', {network: $('network').value, ...body}); refresh(); }
+  catch (e) { $('setupErr').textContent = e.message; if (e.message.includes('have changed')) { phraseLoaded = false; $('saved').checked = false; $('next').disabled = true; loadPhrase(); } }
+  $('start').disabled = $('startImport').disabled = false;
 }
-$('start').onclick = () => begin({confirm: true});
+$('start').onclick = () => begin({words: Object.fromEntries(positions.map(p => [p, $('w' + p).value]))});
+function pick(w) { way = w; $('stepsFund').classList.toggle('hide', w !== 'fund'); $('stepsLease').classList.toggle('hide', w !== 'lease'); }
+$('wayFund').onclick = () => pick('fund');
+$('wayLease').onclick = () => pick('lease');
 $('showImport').onclick = e => { e.preventDefault(); $('import').classList.toggle('hide'); };
 $('startImport').onclick = () => begin({phrase: $('phrase').value});
 $('showSeed').onclick = async () => {
@@ -207,8 +236,32 @@ function renderChain(c) {
   $('txNote').textContent = c.txs.length ? '' : 'No transactions in the last ' + c.scanned + ' blocks. The network is quiet right now.';
 }
 
+function renderForging(s) {
+  const f = s.forging, text = {
+    sync: 'You can fund or lease now. The node creates blocks only after it has caught up with the network.',
+    fund: f && 'Your node needs ' + num(f.missing) + ' more DCC, sent to it or leased to it, before it can create blocks.',
+    maturing: 'Enough DCC has arrived. It starts counting after about 1,000 blocks; nothing else to do.',
+    forging: 'Your node has enough stake and takes part in creating blocks. Rewards arrive in the wallet above.',
+  };
+  $('stakeText').textContent = f ? text[f.stage] : 'Shown once your node is running.';
+  $('leasedIn').textContent = !f ? '' : f.leases === null ? 'Leases to this node cannot be read right now.' : f.leases.length ? num(f.leased_in) + ' DCC leased to this node (' + f.leases.length + (f.leases.length === 1 ? ' lease)' : ' leases)') : 'No one is leasing to this node yet.';
+  rows($('leases'), (f && f.leases || []).slice(0, 10), l => [short(l.sender), num(l.amount) + ' DCC']);
+  $('guide').classList.toggle('hide', !s.address || (f && (f.stage === 'forging' || f.stage === 'maturing')));
+  $('forgeAddress').textContent = s.address;
+}
+
 function render(s) {
+  if (s.guest) {  // a phone on the setup hotspot of a box that is already set up: Wi-Fi only
+    viaHotspot = true; homeLink = s.home_link;
+    ['setup', 'dash', 'chainCard', 'pairCard', 'hotCard'].forEach(id => $(id).classList.add('hide'));
+    $('wifiCard').classList.remove('hide');
+    $('wifiState').textContent = 'This box is already set up. You can only connect it to Wi-Fi from here.';
+    if (s.wifi_error) $('wifiMsg').textContent = s.wifi_error;
+    if (!wifiLoaded) { wifiLoaded = true; scanWifi(); }
+    return;
+  }
   renderChain(s.chain || {});
+  if (!$('network').length) s.networks.forEach(n => { const o = new Option(n.label + (n.available ? '' : ' (not launched yet)'), n.name); o.disabled = !n.available; $('network').add(o); });
   $('setup').classList.toggle('hide', s.configured);
   $('dash').classList.toggle('hide', !s.configured);
   // Network help is always reachable on the box itself, including before setup.
@@ -219,6 +272,7 @@ function render(s) {
   if (!top && extras.nextElementSibling !== $('foot')) $('foot').before(extras);
   extras.style.marginBottom = top ? '16px' : '';
   $('hotCard').classList.toggle('hide', !(s.local && s.hotspot));
+  $('hotKey').textContent = s.hotspot_key || '';
   if (s.local && s.hotspot && !hotQr) { hotQr = true; $('hotQr').src = '/api/qr?kind=hotspot'; }
   $('wifiCard').classList.toggle('hide', !s.near);
   if (s.wifi_error && Date.now() - joining > 20000) $('wifiMsg').textContent = s.wifi_error;
@@ -234,11 +288,12 @@ function render(s) {
     synced:   ['var(--ok)',   'Your node is running and up to date', 'Everything is working. There is nothing you need to do.'],
     syncing:  ['var(--warn)', 'Your node is catching up', s.progress + '% done. About ' + ago(s.behind) + ' of history left to download.'],
     starting: ['var(--info)', 'Your node is starting', 'This takes a minute or two.'],
+    importing:['var(--info)', 'Copying the blockchain to your node', s.progress + '% downloaded. Leave the box on; it starts by itself afterwards.'],
     offline:  ['var(--bad)',  'Your node is not running', 'See the message below.'],
   }[s.state] || ['var(--dim)', 'Checking…', ''];
   $('dot').style.background = $('dot').style.color = view[0];
   $('headline').textContent = view[1]; $('sub').textContent = view[2];
-  $('barWrap').classList.toggle('hide', s.state !== 'syncing'); $('bar').style.width = s.progress + '%';
+  $('barWrap').classList.toggle('hide', s.state !== 'syncing' && s.state !== 'importing'); $('bar').style.width = s.progress + '%';
   $('alerts').innerHTML = '';
   s.alerts.forEach(a => { const d = document.createElement('div'); d.className = 'alert ' + a.level; const b = document.createElement('b'); b.textContent = a.title; d.append(b, a.fix); $('alerts').append(d); });
 
@@ -252,11 +307,9 @@ function render(s) {
 
   $('stake').textContent = num(s.generating); $('needed').textContent = num(s.needed);
   $('stakeBar').style.width = Math.min(100, 100 * s.generating / s.needed) + '%';
-  $('stakeText').textContent = s.generating >= s.needed
-    ? 'Your node has enough stake and takes part in creating blocks. Rewards arrive in the wallet above.'
-    : 'Your node needs ' + num(s.needed - s.generating) + ' more DCC before it can create blocks and earn rewards. It still supports the network in the meantime.';
+  renderForging(s);
 
-  $('foot').textContent = (s.version ? s.version + ' · ' : '') + s.disk.free_gb + ' GB of storage free';
+  $('foot').textContent = s.network[0].toUpperCase() + s.network.slice(1) + ' · ' + (s.version ? s.version + ' · ' : '') + s.disk.free_gb + ' GB of storage free';
 }
 
 async function refresh() { try { render(await api('/api/status')); } catch (e) { $('headline').textContent = 'Reconnecting…'; } }

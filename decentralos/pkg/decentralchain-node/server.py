@@ -14,6 +14,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -25,25 +26,42 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-PORT = 6870
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(HERE)
+import snapshot  # noqa: E402  (sits next to this file)
+
+PORT = 6870
 SHARE = os.environ.get("DCC_SHARE", "/usr/share/decentralchain")
 CONF_DIR = os.environ.get("DCC_CONF_DIR", "/etc/decentralchain")
 DATA_DIR = os.environ.get("DCC_DATA_DIR", "/var/lib/decentralchain")
 CONF = os.path.join(CONF_DIR, "dcc.conf")
+# The finished config while a snapshot is still being imported; the node starts once it is renamed to CONF.
+PENDING_CONF = CONF + ".pending"
+SNAPSHOT_ENV = os.path.join(CONF_DIR, "snapshot.env")
 API_KEY_FILE = os.path.join(CONF_DIR, "api-key")
 TOKEN_FILE = os.path.join(DATA_DIR, "dashboard-token")
 NODE_API = "http://127.0.0.1:6869"
-PUBLIC_API = "https://mainnet-node.decentralchain.io"  # the wider network, for comparison
+# The networks the owner can choose at setup. "api" is the public node used to show the wider network.
+CHAINS = {
+    "mainnet": {"label": "Mainnet", "api": "https://mainnet-node.decentralchain.io"},
+    "testnet": {"label": "Testnet (test coins with no value)", "api": "https://testnet-node.decentralchain.io"},
+    "stagenet": {"label": "Stagenet", "api": ""},
+}
+# A known-peers list with at least one entry, allowing comment lines before it.
+HAS_PEERS = re.compile(r'known-peers\s*=\s*\[(?:\s|#[^\n]*\n)*"')
 SERVICE = "decentralchain-node.service"
 # First-time setup without a cable or keyboard: the box offers its own Wi-Fi
 # network, the owner joins it from a phone and picks their home Wi-Fi there.
 HOTSPOT = "decentralos-setup"
 HOTSPOT_SSID = "DecentralOS-Setup"
-HOTSPOT_PASSWORD = "decentralchain"
+HOTSPOT_KEY_FILE = os.path.join(DATA_DIR, "hotspot-key")  # this box's own Wi-Fi key
+RETIRED_FILE = os.path.join(DATA_DIR, "hotspot-retired")  # set up and been on a network: no more hotspot
+KEY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # nothing that is easy to misread on a label
+HOTSPOT_IP = "10.42.0.1"
 HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")  # NetworkManager's shared-connection range
 LOCAL_NAME = "decentralos.local"
 STAKE_NEEDED = 1000  # DCC held or leased before a node may generate blocks
+CONFIRM_WORDS = 4  # words the owner types back to prove the recovery phrase was written down
 UNIT = 10**8
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -134,6 +152,7 @@ def read(path):
 def write_private(path, text):
     tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    os.fchmod(fd, 0o640)  # whatever the umask
     with os.fdopen(fd, "w") as f:
         f.write(text)
     os.replace(tmp, path)
@@ -145,6 +164,43 @@ def token():
         t = secrets.token_urlsafe(18)
         write_private(TOKEN_FILE, t)
     return t
+
+
+_key_lock = threading.Lock()
+
+
+def hotspot_key():
+    """The setup network's WPA key, random for every box and made on first boot."""
+    with _key_lock:
+        key = read(HOTSPOT_KEY_FILE)
+        if len(key) < 8:
+            key = "".join(secrets.choice(KEY_ALPHABET) for _ in range(12))
+            write_private(HOTSPOT_KEY_FILE, key + "\n")
+        return key
+
+
+def chain_conf(name):
+    return os.path.join(SHARE, "conf", name + ".conf")
+
+
+def chain_available(name):
+    """Packaged, with a real genesis block and someone to sync from. Stagenet
+    has not been launched: its packaged conf has an empty peer list."""
+    text = read(chain_conf(name))
+    return bool(text) and "GENERATE_WITH" not in text and bool(HAS_PEERS.search(text))
+
+
+def selected_chain():
+    found = re.search(r'conf/(\w+)\.conf"', read(CONF) or read(PENDING_CONF))
+    return found.group(1) if found and found.group(1) in CHAINS else "mainnet"
+
+
+def public_api():
+    return CHAINS[selected_chain()]["api"]
+
+
+def configured():
+    return os.path.exists(CONF) or os.path.exists(PENDING_CONF)
 
 
 def network():
@@ -181,40 +237,53 @@ TX_NAMES = {3: "Token created", 4: "Transfer", 5: "Token reissued", 6: "Token bu
 chain = {"online": False}
 
 
+def refresh_chain():
+    global chain
+    name = selected_chain()
+    base = CHAINS[name]["api"]
+    previous = chain if chain.get("network") == name else {"online": False, "network": name}
+
+    def pub(path):
+        return node(path, timeout=10, base=base)
+
+    try:
+        if not base:
+            raise ValueError("this network has no public node")
+        height = pub("/blocks/height")["height"]
+        headers = pub(f"/blocks/headers/seq/{max(1, height - 99)}/{height}")
+        txs = []
+        for h in [b["height"] for b in reversed(headers) if b["transactionCount"]][:5]:
+            for t in pub(f"/blocks/at/{h}")["transactions"][-10:]:
+                amount = t.get("amount")
+                txs.append({
+                    "name": TX_NAMES.get(t.get("type"), "Transaction"), "id": t.get("id", ""),
+                    "sender": t.get("sender", ""), "recipient": t.get("recipient", ""),
+                    "amount": amount / UNIT if isinstance(amount, int) and not t.get("assetId") else None,
+                    "time": t.get("timestamp", 0) // 1000, "height": h,
+                })
+        span = (headers[-1]["timestamp"] - headers[0]["timestamp"]) / 1000
+        chain = {
+            "online": True, "network": name, "height": height, "last_block": headers[-1]["timestamp"] // 1000,
+            "block_seconds": round(span / max(1, len(headers) - 1)),
+            "scanned": len(headers),
+            "blocks": [{"height": b["height"], "time": b["timestamp"] // 1000, "txs": b["transactionCount"],
+                        "generator": b["generator"]} for b in reversed(headers[-6:])],
+            "txs": sorted(txs, key=lambda t: -t["time"])[:10],
+        }
+    except Exception:
+        chain = dict(previous, online=False)
+
+
 def watch_chain():
     """Keep a picture of the public network, so the dashboard has something true
     to show while this node is still syncing, starting or stopped."""
-    global chain
-
-    def pub(path):
-        return node(path, timeout=10, base=PUBLIC_API)
-
     while True:
-        try:
-            height = pub("/blocks/height")["height"]
-            headers = pub(f"/blocks/headers/seq/{height - 99}/{height}")
-            txs = []
-            for h in [b["height"] for b in reversed(headers) if b["transactionCount"]][:5]:
-                for t in pub(f"/blocks/at/{h}")["transactions"][-10:]:
-                    amount = t.get("amount")
-                    txs.append({
-                        "name": TX_NAMES.get(t.get("type"), "Transaction"), "id": t.get("id", ""),
-                        "sender": t.get("sender", ""), "recipient": t.get("recipient", ""),
-                        "amount": amount / UNIT if isinstance(amount, int) and not t.get("assetId") else None,
-                        "time": t.get("timestamp", 0) // 1000, "height": h,
-                    })
-            span = (headers[-1]["timestamp"] - headers[0]["timestamp"]) / 1000
-            chain = {
-                "online": True, "height": height, "last_block": headers[-1]["timestamp"] // 1000,
-                "block_seconds": round(span / max(1, len(headers) - 1)),
-                "scanned": len(headers),
-                "blocks": [{"height": b["height"], "time": b["timestamp"] // 1000, "txs": b["transactionCount"],
-                            "generator": b["generator"]} for b in reversed(headers[-6:])],
-                "txs": sorted(txs, key=lambda t: -t["time"])[:10],
-            }
-        except Exception:
-            chain = dict(chain, online=False)
-        time.sleep(30)
+        refresh_chain()
+        name = selected_chain()
+        for _ in range(15):  # every 30 seconds, sooner if the owner has just chosen another network
+            time.sleep(2)
+            if selected_chain() != name:
+                break
 
 
 wifi_seen = []   # networks found before the hotspot took over the radio
@@ -249,48 +318,80 @@ def knows_a_wifi():
     return any(l.endswith(":802-11-wireless") and not l.startswith(HOTSPOT + ":") for l in lines)
 
 
-def manage_hotspot():
+def drop_hotspot():
+    """Switch the setup network off and forget it, so no old key is ever reused."""
+    if hotspot_active():
+        run("nmcli", "connection", "down", HOTSPOT)
+    if HOTSPOT in run("nmcli", "-t", "-f", "NAME", "connection", "show").splitlines():
+        run("nmcli", "connection", "delete", "id", HOTSPOT)
+    _cache.pop("hotspot", None)
+
+
+joining = False  # the radio is busy joining the owner's Wi-Fi
+
+
+def hotspot_tick():
     """Offer the setup hotspot only while the box has never been given a network:
-    no cable and no saved Wi-Fi. Once it knows a Wi-Fi it keeps retrying that."""
+    no cable and no saved Wi-Fi. Once it is on a network the hotspot goes away,
+    and after setup it stays away."""
     global wifi_seen
+    if joining:
+        return
+    if network()["kind"] != "none":
+        drop_hotspot()
+        if os.path.exists(CONF) and not os.path.exists(RETIRED_FILE):
+            write_private(RETIRED_FILE, "")
+    elif not hotspot_active() and not knows_a_wifi() and not (os.path.exists(CONF) and os.path.exists(RETIRED_FILE)):
+        dev = wifi_device()
+        if dev:
+            wifi_seen = scan_wifi() or wifi_seen
+            drop_hotspot()
+            run("nmcli", "device", "wifi", "hotspot", "ifname", dev, "con-name", HOTSPOT,
+                "ssid", HOTSPOT_SSID, "password", hotspot_key(), timeout=30)
+            run("nmcli", "connection", "modify", HOTSPOT, "connection.autoconnect", "no")
+            _cache.pop("hotspot", None)
+
+
+def manage_hotspot():
+    try:
+        drop_hotspot()  # a profile left by an earlier version may carry its old shared password
+    except Exception:
+        pass
     time.sleep(25)  # let a cable or a known Wi-Fi come up first
     while True:
         try:
-            connected, active = network()["kind"] != "none", hotspot_active()
-            if active and connected:
-                run("nmcli", "connection", "down", HOTSPOT)
-            elif not active and not connected and not knows_a_wifi():
-                dev = wifi_device()
-                if dev:
-                    wifi_seen = scan_wifi() or wifi_seen
-                    run("nmcli", "device", "wifi", "hotspot", "ifname", dev, "con-name", HOTSPOT,
-                        "ssid", HOTSPOT_SSID, "password", HOTSPOT_PASSWORD, timeout=30)
-                    run("nmcli", "connection", "modify", HOTSPOT, "connection.autoconnect", "no")
+            hotspot_tick()
         except Exception:
             pass
         time.sleep(20)
 
 
 def join_wifi(ssid, password):
-    global wifi_error
+    global wifi_error, joining
     wifi_error = ""
-    time.sleep(2)  # let the reply reach a phone on the hotspot before the hotspot goes away
-    run("nmcli", "connection", "down", HOTSPOT)
-    cmd = ["nmcli", "device", "wifi", "connect", ssid] + (["password", password] if password else [])
-    ok = False
-    for _ in range(2):
-        run("nmcli", "device", "wifi", "rescan")
-        time.sleep(5)
-        try:
-            ok = subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            ok = False
+    joining = True
+    try:
+        time.sleep(2)  # let the reply reach a phone on the hotspot before the hotspot goes away
+        run("nmcli", "connection", "down", HOTSPOT)
+        cmd = ["nmcli", "device", "wifi", "connect", ssid] + (["password", password] if password else [])
+        ok = False
+        for _ in range(2):
+            run("nmcli", "device", "wifi", "rescan")
+            time.sleep(5)
+            try:
+                ok = subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                ok = False
+            if ok:
+                break
+        _cache.pop("net", None)
         if ok:
-            break
-    _cache.pop("net", None)
-    if not ok:
-        run("nmcli", "connection", "delete", "id", ssid)  # forget it, so the setup hotspot comes back
-        wifi_error = f"Could not join \u201c{ssid}\u201d. Check the password and try again."
+            drop_hotspot()
+        else:
+            run("nmcli", "connection", "delete", "id", ssid)  # forget it, so the setup hotspot comes back
+            wifi_error = f"Could not join \u201c{ssid}\u201d. Check the password and try again."
+    finally:
+        joining = False
 
 
 def publish_name():
@@ -318,7 +419,7 @@ class Portal(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.send_response(302)
-        self.send_header("Location", f"http://10.42.0.1:{PORT}/")
+        self.send_header("Location", f"http://{HOTSPOT_IP}:{PORT}/")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -328,22 +429,89 @@ class Portal(BaseHTTPRequestHandler):
         pass
 
 
-def new_phrase():
+def word_list():
     with open(os.path.join(SHARE, "seed-words.txt")) as f:
-        words = f.read().split()
+        return f.read().split()
+
+
+def new_phrase():
+    words = word_list()
     return " ".join(secrets.choice(words) for _ in range(15))
 
 
-def provision(phrase):
+def check_restore(text):
+    """An existing recovery phrase, tidied up, or the reason it cannot be right."""
+    words = text.lower().split() if isinstance(text, str) else []
+    if len(words) != 15:
+        return "", f"A recovery phrase has 15 words; you entered {len(words)}."
+    known = set(word_list())
+    for i, word in enumerate(words, 1):
+        if word not in known:
+            return "", f"Word {i} (\u201c{word}\u201d) is not a recovery word. Check the spelling."
+    return " ".join(words), ""
+
+
+def backup_confirmed(phrase, positions, given):
+    if not isinstance(given, dict):
+        return False
+    words = phrase.split()
+    return all(str(given.get(str(p), "")).strip().lower() == words[p - 1] for p in positions)
+
+
+snapshot_progress = 0
+snapshot_error = ""
+
+
+def snapshot_settings():
+    return snapshot.load_env(SNAPSHOT_ENV)
+
+
+def snapshot_url(name):
+    return snapshot_settings().get("SNAPSHOT_URL_" + name.upper(), "")
+
+
+def public_node(name):
+    base = CHAINS[name]["api"]
+    return (lambda path: node(path, timeout=10, base=base)) if base else None
+
+
+def finish_setup():
+    """Import the chain snapshot, then hand the config to the node. Whatever goes
+    wrong with the snapshot, the node still starts and syncs from the first block."""
+    global snapshot_error, snapshot_progress
+    name, env = selected_chain(), snapshot_settings()
+    snapshot_error, snapshot_progress = "", 0
+
+    def progress(percent):
+        global snapshot_progress
+        snapshot_progress = percent
+
+    try:
+        if snapshot_url(name) and not snapshot.has_chain_data(DATA_DIR):
+            snapshot.bootstrap(snapshot_url(name), DATA_DIR, name, chain_conf(name),
+                               keyring=env.get("SNAPSHOT_KEYRING", ""),
+                               allow_unsigned=env.get("SNAPSHOT_ALLOW_UNSIGNED", "").lower() == "yes",
+                               public=public_node(name), progress=progress)
+    except Exception as e:
+        snapshot_error = str(e) or e.__class__.__name__
+        print("snapshot import failed:", snapshot_error, file=sys.stderr, flush=True)
+    os.replace(PENDING_CONF, CONF)
+
+
+def start_finish():
+    threading.Thread(target=finish_setup, daemon=True).start()
+
+
+def provision(phrase, name):
     """Write the node's config. The path unit sees the new file and starts the node."""
     api_key = secrets.token_hex(24)
-    name = "DecentralOS-" + secrets.token_hex(2)
+    node_name = "DecentralOS-" + secrets.token_hex(2)
     conf = f"""# Written by the DecentralOS dashboard.
 # The chain itself (genesis, peers, protocol settings) comes from the packaged file.
-include file("{SHARE}/conf/mainnet.conf")
+include file("{SHARE}/conf/{name}.conf")
 
 dcc {{
-  network.node-name = "{name}"
+  network.node-name = "{node_name}"
 
   wallet {{
     password = "{secrets.token_hex(24)}"
@@ -365,7 +533,11 @@ dcc {{
     except OSError:
         pass
     write_private(API_KEY_FILE, api_key + "\n")
-    write_private(CONF, conf)
+    if snapshot_url(name) and not snapshot.has_chain_data(DATA_DIR):
+        write_private(PENDING_CONF, conf)
+        start_finish()
+    else:
+        write_private(CONF, conf)
 
 
 def alerts(s):
@@ -376,8 +548,9 @@ def alerts(s):
 
     net = s["net"]
     if net["kind"] == "none" and s.get("hotspot"):
+        key = f"\u201c{s['hotspot_key']}\u201d" if s.get("hotspot_key") else "printed on the box"
         add("warn", "This box is waiting to be connected",
-            f"On your phone, join the Wi-Fi network \u201c{HOTSPOT_SSID}\u201d with the password \u201c{HOTSPOT_PASSWORD}\u201d, "
+            f"On your phone, join the Wi-Fi network \u201c{HOTSPOT_SSID}\u201d with the password {key}, "
             "then choose your home Wi-Fi. Or plug a cable from your router into the box.")
     elif net["kind"] == "none":
         add("bad", "This box is not connected to a network",
@@ -397,24 +570,58 @@ def alerts(s):
     if s["disk"]["free_gb"] < 10:
         add("bad", "Storage is almost full",
             f"Only {s['disk']['free_gb']} GB is left. Contact support before the node runs out of room.")
+    if s.get("snapshot_error"):
+        add("info", "Could not use the ready-made copy of the blockchain",
+            f"Your node is downloading it from the first block instead, which takes longer. Nothing to do. ({s['snapshot_error']})")
     if s["state"] == "synced" and s["generating"] < STAKE_NEEDED:
         add("info", "Not earning rewards yet",
-            f"Your node needs {STAKE_NEEDED:,} DCC held or leased to it. See Earning rewards below.")
+            f"Your node needs {STAKE_NEEDED:,} DCC held or leased to it. Follow the steps under Earning rewards below.")
     return out
 
 
-def status():
+def forging(address, details, state):
+    """Where the owner is on the way to creating blocks, and who has leased to this node."""
+    effective, generating = details["effective"] / UNIT, details["generating"] / UNIT
+    try:
+        leases = [{"id": l["id"], "sender": l["sender"], "amount": l["amount"] / UNIT, "height": l.get("height", 0)}
+                  for l in node("/leasing/active/" + address)
+                  if l.get("recipient") == address and l.get("sender") != address and l.get("status", "active") == "active"]
+        leases.sort(key=lambda l: -l["amount"])
+    except Exception:
+        leases = None  # unknown, which is not the same as none
+    if state != "synced":
+        stage = "sync"
+    elif generating >= STAKE_NEEDED:
+        stage = "forging"
+    elif effective >= STAKE_NEEDED:
+        stage = "maturing"
+    else:
+        stage = "fund"
+    return {"stage": stage, "effective": effective, "missing": max(0, STAKE_NEEDED - effective),
+            "leased_in": sum(l["amount"] for l in leases or []), "leases": leases}
+
+
+def status(local=False):
     s = {
-        "configured": os.path.exists(CONF), "state": "unconfigured", "height": 0, "peers": 0,
+        "configured": configured(), "state": "unconfigured", "height": 0, "peers": 0,
         "behind": 0, "progress": 0, "address": "", "balance": 0, "generating": 0,
-        "needed": STAKE_NEEDED, "version": "",
+        "needed": STAKE_NEEDED, "version": "", "forging": None,
     }
+    s["network"] = selected_chain()
+    s["networks"] = [{"name": n, "label": c["label"], "available": chain_available(n)} for n, c in CHAINS.items()]
     s["net"] = cached("net", 10, network)
     s["hotspot"] = cached("hotspot", 5, hotspot_active)
+    s["hotspot_ssid"] = HOTSPOT_SSID
+    if local:  # the key is for the box's own screen and the label, nobody else
+        s["hotspot_key"] = hotspot_key()
     s["wifi_error"] = wifi_error
+    s["snapshot_error"] = snapshot_error
     usage = shutil.disk_usage(DATA_DIR if os.path.isdir(DATA_DIR) else "/")
     s["disk"] = {"free_gb": usage.free // 2**30, "total_gb": usage.total // 2**30}
-    if s["configured"]:
+    view = chain if chain.get("network") == s["network"] else {"online": False}
+    if os.path.exists(PENDING_CONF) and not os.path.exists(CONF):
+        s["state"], s["progress"] = "importing", snapshot_progress
+    elif s["configured"]:
         try:
             s["height"] = node("/node/status")["blockchainHeight"]
             s["peers"] = len(node("/peers/connected")["peers"])
@@ -422,8 +629,8 @@ def status():
             first = cached("genesis", 86400, lambda: node("/blocks/headers/at/1")["timestamp"] / 1000)
             now = time.time()
             s["behind"] = max(0, int(now - last))
-            if chain.get("height"):  # blocks done out of the network's total is the truest measure
-                s["progress"] = round(min(100, 100 * s["height"] / chain["height"]), 1)
+            if view.get("height"):  # blocks done out of the network's total is the truest measure
+                s["progress"] = round(min(100, 100 * s["height"] / view["height"]), 1)
             else:
                 s["progress"] = round(min(100, 100 * (last - first) / max(1, now - first)), 1)
             s["state"] = "synced" if s["behind"] < 180 else "syncing"
@@ -434,13 +641,20 @@ def status():
                 bal = node("/addresses/balance/details/" + addresses[0])
                 s["balance"] = bal["regular"] / UNIT
                 s["generating"] = bal["generating"] / UNIT
+                s["forging"] = forging(addresses[0], bal, s["state"])
         except Exception:
             active = run("systemctl", "is-active", SERVICE) in ("active", "activating")
             fresh = time.time() - os.path.getmtime(CONF) < 300
             s["state"] = "starting" if active or fresh else "offline"
-    s["chain"] = chain
+    s["chain"] = view
     s["alerts"] = alerts(s)
     return s
+
+
+def guest_status():
+    """All an unpaired phone on the setup hotspot may learn about a box that is already set up."""
+    return {"guest": True, "configured": True, "local": False, "near": True, "net": cached("net", 10, network),
+            "wifi_error": wifi_error, "home_link": f"http://{LOCAL_NAME}:{PORT}/"}
 
 
 def qr_svg(text):
@@ -450,30 +664,51 @@ def qr_svg(text):
 class Handler(BaseHTTPRequestHandler):
     server_version = "DecentralOS"
     pending_phrase = None
+    pending_positions = ()
     lock = threading.Lock()
 
     def log_message(self, *args):
         pass
 
+    def peer(self):
+        return ipaddress.ip_address(self.client_address[0])
+
+    def local_ip(self):
+        return self.connection.getsockname()[0]
+
     def local(self):
-        return ipaddress.ip_address(self.client_address[0]).is_loopback
+        return self.peer().is_loopback
+
+    def on_hotspot(self):
+        """Really a client of the setup hotspot. The address alone proves nothing:
+        a home network may use the same range."""
+        return (self.peer() in HOTSPOT_NET and self.local_ip() == HOTSPOT_IP
+                and cached("hotspot", 5, hotspot_active))
 
     def near(self):
         """On the box's own screen, or a phone on the setup hotspot: allowed to change the network."""
-        addr = ipaddress.ip_address(self.client_address[0])
-        return addr.is_loopback or addr in HOTSPOT_NET
+        return self.local() or self.on_hotspot()
 
-    def allowed(self, query):
+    def paired(self, query):
         """Loopback is the kiosk. Anything else must be on the LAN and hold the pairing token."""
-        addr = ipaddress.ip_address(self.client_address[0])
-        if addr.is_loopback or addr in HOTSPOT_NET:  # joining the hotspot needed its password
+        if self.local():
             return True
-        if not addr.is_private:
+        if not self.peer().is_private:
             return False
         cookie = self.headers.get("Cookie", "")
         given = query.get("t", [""])[0] or next(
             (c.split("=", 1)[1] for c in cookie.replace(" ", "").split(";") if c.startswith("dos=")), "")
-        return bool(given) and secrets.compare_digest(given, token())
+        return bool(given) and secrets.compare_digest(given.encode(), token().encode())
+
+    def role(self, query):
+        """"owner" may use the dashboard. Knowing the hotspot key makes a phone the
+        owner of a box nobody has set up yet; on a set-up box it only makes it a
+        "guest", who can put the box on Wi-Fi and nothing else."""
+        if self.paired(query):
+            return "owner"
+        if self.on_hotspot():
+            return "guest" if configured() else "owner"
+        return ""
 
     def send(self, code, body, ctype="application/json", headers=()):
         data = body if isinstance(body, bytes) else body.encode()
@@ -486,31 +721,40 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def json(self, obj, code=200):
-        self.send(code, json.dumps(obj))
+    def json(self, obj, code=200, headers=()):
+        self.send(code, json.dumps(obj), headers=headers)
+
+    def refuse(self):
+        self.send(403, "<h2>Scan the QR code on your DecentralOS screen to connect this device.</h2>", "text/html")
+
+    def pairing_cookie(self):
+        return ("Set-Cookie", f"dos={token()}; Max-Age=31536000; HttpOnly; SameSite=Strict; Path=/")
 
     def do_GET(self):
         url = urlparse(self.path)
         query = parse_qs(url.query)
-        if not self.allowed(query):
-            return self.send(403, "<h2>Scan the QR code on your DecentralOS screen to connect this device.</h2>", "text/html")
+        role = self.role(query)
+        if not role or (role == "guest" and url.path not in ("/", "/api/status", "/api/wifi")):
+            return self.refuse()
         if url.path == "/":
-            if "t" in query:  # first visit from the QR code: keep the token in a cookie, drop it from the URL
-                return self.send(302, "", headers=[
-                    ("Set-Cookie", f"dos={token()}; Max-Age=31536000; HttpOnly; SameSite=Strict; Path=/"),
-                    ("Location", "/")])
+            if "t" in query and self.paired(query):  # first visit from the QR code: keep the token in a cookie, drop it from the URL
+                return self.send(302, "", headers=[self.pairing_cookie(), ("Location", "/")])
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
         if url.path == "/api/status":
-            s = status()
+            if role == "guest":
+                return self.json(guest_status())
+            s = status(local=self.local())
             s["local"] = self.local()
             s["near"] = self.near()
             s["home_link"] = f"http://{LOCAL_NAME}:{PORT}/?t={token()}"
             return self.json(s)
         if url.path == "/api/qr":
             kind = query.get("kind", [""])[0]
+            if kind in ("hotspot", "pair") and not self.local():  # these carry secrets
+                return self.refuse()
             if kind == "hotspot":
-                text = f"WIFI:T:WPA;S:{HOTSPOT_SSID};P:{HOTSPOT_PASSWORD};;"
+                text = f"WIFI:T:WPA;S:{HOTSPOT_SSID};P:{hotspot_key()};;"
             elif kind == "pair":
                 ip = cached("net", 10, network)["ip"]
                 text = f"http://{ip}:{PORT}/?t={token()}" if ip else ""
@@ -518,11 +762,13 @@ class Handler(BaseHTTPRequestHandler):
                 text = status()["address"]
             return self.send(200, qr_svg(text) if text else "<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml")
         if url.path == "/api/setup/phrase":
-            if os.path.exists(CONF):
+            if configured():
                 return self.json({"error": "already set up"}, 409)
             with self.lock:
-                Handler.pending_phrase = Handler.pending_phrase or new_phrase()
-                return self.json({"phrase": Handler.pending_phrase})
+                if not Handler.pending_phrase:
+                    Handler.pending_phrase = new_phrase()
+                    Handler.pending_positions = sorted(secrets.SystemRandom().sample(range(1, 16), CONFIRM_WORDS))
+                return self.json({"phrase": Handler.pending_phrase, "confirm": Handler.pending_positions})
         if url.path == "/api/seed":
             if not self.local():
                 return self.json({"error": "The recovery phrase can only be shown on the box's own screen."}, 403)
@@ -540,24 +786,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlparse(self.path)
+        role = self.role({})
         # A custom header cannot be sent cross-site without a preflight we never grant,
         # so another web page cannot drive these endpoints from the owner's browser.
-        if not self.allowed({}) or self.headers.get("X-DecentralOS") != "1":
+        if not role or self.headers.get("X-DecentralOS") != "1" or (role == "guest" and url.path != "/api/wifi"):
             return self.json({"error": "forbidden"}, 403)
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)) or b"{}")
+            body = json.loads(self.rfile.read(max(0, min(int(self.headers.get("Content-Length") or 0), 65536))) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
         except ValueError:
             return self.json({"error": "bad request"}, 400)
         if url.path == "/api/setup":
-            with self.lock:
-                if os.path.exists(CONF):
-                    return self.json({"error": "already set up"}, 409)
-                phrase = " ".join(str(body.get("phrase") or "").split()) or Handler.pending_phrase
-                if not phrase or len(phrase) < 20:
-                    return self.json({"error": "That recovery phrase is too short."}, 400)
-                provision(phrase)
-                Handler.pending_phrase = None
-            return self.json({"ok": True})
+            return self.do_setup(body)
         if url.path == "/api/wifi":
             if not self.near():
                 return self.json({"error": "local only"}, 403)
@@ -568,6 +809,31 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"ok": True})
         self.send(404, "{}")
 
+    def do_setup(self, body):
+        """A new wallet needs words of its phrase typed back; a restored one needs a well-formed phrase."""
+        with self.lock:
+            if configured():
+                return self.json({"error": "already set up"}, 409)
+            name = body.get("network") or "mainnet"
+            if not isinstance(name, str) or name not in CHAINS or not chain_available(name):
+                return self.json({"error": "That network is not available."}, 400)
+            if "phrase" in body:
+                phrase, problem = check_restore(body["phrase"])
+                if not problem and phrase == Handler.pending_phrase:
+                    problem = "That is the new phrase shown here. Confirm it with the new-wallet steps instead."
+                if problem:
+                    return self.json({"error": problem}, 400)
+            else:
+                phrase = Handler.pending_phrase
+                if not phrase:
+                    return self.json({"error": "The recovery words have changed. Write down the words now shown."}, 409)
+                if not backup_confirmed(phrase, Handler.pending_positions, body.get("words")):
+                    return self.json({"error": "Those words do not match. Check your paper copy and try again."}, 400)
+            headers = [self.pairing_cookie()] if self.on_hotspot() else []  # stays the owner once set up
+            provision(phrase, name)
+            Handler.pending_phrase = None
+        return self.json({"ok": True}, headers=headers)
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
@@ -575,6 +841,11 @@ if __name__ == "__main__":
         assert base58(b"hello world") == "StV1DL6CwTryKyV" and unbase58("StV1DL6CwTryKyV") == b"hello world"
         print(base58(secure_hash(sys.argv[2].encode())) if len(sys.argv) > 2 else "ok")
         sys.exit(0)
+    hotspot_key()  # first boot: make this box's key before anyone needs it
+    if os.path.exists(CONF) and os.path.exists(PENDING_CONF):
+        os.remove(PENDING_CONF)
+    elif os.path.exists(PENDING_CONF):
+        start_finish()  # the box lost power while importing
     for job in (watch_chain, manage_hotspot, publish_name):
         threading.Thread(target=job, daemon=True).start()
     try:

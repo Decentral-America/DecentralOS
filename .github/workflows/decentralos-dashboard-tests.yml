@@ -1,0 +1,24 @@
+name: DecentralOS dashboard tests
+
+on:
+  pull_request:
+    branches: [decentralos-src, main]
+    paths: ['decentralos/**', '.github/workflows/decentralos-dashboard-tests.yml']
+  push:
+    branches: [decentralos-src, main]
+    paths: ['decentralos/**', '.github/workflows/decentralos-dashboard-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dashboard server, setup, pairing and snapshot tests
+        run: python3 -m unittest discover -s decentralos/pkg/decentralchain-node/tests -v
+      - name: Check shell scripts parse
+        run: |
+          cd decentralos/pkg/decentralchain-node
+          bash -n PKGBUILD decentralos-node decentralchain-node decentralos-node-update
