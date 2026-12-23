@@ -16,6 +16,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Changed packages have a new version
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: bash decentralos/pkg/check-versions.sh "$BASE"
+      - name: Package version and publish tests
+        run: python3 -m unittest discover -s decentralos/pkg/tests -v
       - name: Dashboard server, setup, pairing and snapshot tests
         run: python3 -m unittest discover -s decentralos/pkg/decentralchain-node/tests -v
       - name: Check shell scripts parse

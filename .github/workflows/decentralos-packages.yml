@@ -54,7 +54,7 @@ jobs:
           [ "$RELEASE" = packages ] || { title="Package repository (release candidates)"; flags=(--prerelease --latest=false); }
           gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$RELEASE" -R "$GITHUB_REPOSITORY" "${flags[@]}" --title "$title" --notes "pacman repository for DecentralOS. Not a versioned release."
-          gh release upload "$RELEASE" -R "$GITHUB_REPOSITORY" --clobber decentralos.db decentralos.files decentralos.*.sig *.pkg.tar.zst *.pkg.tar.zst.sig
+          gh release upload "$RELEASE" -R "$GITHUB_REPOSITORY" --clobber decentralos.db decentralos.files decentralos.*.sig *.pkg.tar.zst *.pkg.tar.zst.sig *.sources
           # Drop packages the new database no longer lists.
           for asset in $(gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
             [ -e "$asset" ] || gh release delete-asset "$RELEASE" "$asset" -R "$GITHUB_REPOSITORY" --yes
