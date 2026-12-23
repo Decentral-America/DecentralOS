@@ -79,4 +79,4 @@ The manual lives in [`manual/`](manual/), which is its authoritative source.
 
 ## License
 
-DecentralOS is released under the [MIT License](https://opensource.org/licenses/MIT).
+DecentralOS is released under the [MIT License](LICENSE). It is derived from [Omarchy](https://github.com/omacom/omarchy), copyright (c) David Heinemeier Hansson, also under the MIT License; that copyright and permission notice is kept in [LICENSE](LICENSE).
