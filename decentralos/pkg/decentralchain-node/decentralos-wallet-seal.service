@@ -1,0 +1,6 @@
+[Unit]
+Description=Encrypt the DecentralChain wallet password and seed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/decentralos-wallet-seal

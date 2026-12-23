@@ -30,4 +30,4 @@ jobs:
       - name: Check shell scripts parse
         run: |
           cd decentralos/pkg/decentralchain-node
-          bash -n PKGBUILD decentralos-node decentralchain-node decentralos-node-update
+          bash -n PKGBUILD decentralos-node decentralchain-node decentralos-node-update decentralos-wallet-seal

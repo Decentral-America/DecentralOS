@@ -1,5 +1,6 @@
 _units=(decentralchain-node.service decentralchain-node.path decentralos-dashboard.service
-  decentralos-firewall.service decentralos-autologin.service decentralos-node-update.timer)
+  decentralos-firewall.service decentralos-autologin.service decentralos-node-update.timer
+  decentralos-wallet-seal.path)
 
 _trust_repository() {
   # Once the package ships the repository key, trust it and require signatures.
@@ -14,6 +15,8 @@ post_install() {
   # Not running under systemd while the OS is being installed; first boot starts everything.
   if [[ -d /run/systemd/system ]]; then
     systemctl daemon-reload
+    # Boxes set up by an earlier version still have the secrets in dcc.conf.
+    systemctl start decentralos-wallet-seal.service decentralos-wallet-seal.path
     systemctl start decentralchain-node.path decentralos-dashboard.service decentralos-firewall.service decentralos-node-update.timer
   fi
 }

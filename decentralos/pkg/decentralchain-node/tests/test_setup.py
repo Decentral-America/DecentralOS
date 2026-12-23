@@ -11,7 +11,7 @@ class Backup(Web):
         return os.path.exists(self.s.CONF)
 
     def seed(self):
-        line = next(l for l in open(self.s.CONF) if "seed =" in l)
+        line = next(l for l in open(self.s.SECRET_FILE) if "seed =" in l)
         return self.s.unbase58(line.split('"')[1]).decode()
 
     def test_phrase_comes_with_distinct_positions_to_confirm(self):
@@ -67,8 +67,17 @@ class Backup(Web):
 
     def test_files_are_private(self):
         self.setup_box()
-        for path in (self.s.CONF, self.s.API_KEY_FILE):
+        for path in (self.s.CONF, self.s.SECRET_FILE, self.s.API_KEY_FILE):
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o640, path)
+
+
+class Secrets(Web):
+    def test_config_holds_no_wallet_secret_only_the_credential_include(self):
+        self.setup_box()
+        conf = open(self.s.CONF).read()
+        self.assertNotRegex(conf, r"(?m)^\s*(password|seed)\s*=")
+        self.assertIn('include required(file("/run/credentials/decentralchain-node.service/wallet.conf"))', conf)
+        self.assertEqual(self.s.selected_chain(), "mainnet")
 
 
 class Networks(Web):

@@ -39,6 +39,9 @@ CONF = os.path.join(CONF_DIR, "dcc.conf")
 PENDING_CONF = CONF + ".pending"
 SNAPSHOT_ENV = os.path.join(CONF_DIR, "snapshot.env")
 API_KEY_FILE = os.path.join(CONF_DIR, "api-key")
+# The wallet password and seed, only until decentralos-wallet-seal has encrypted them.
+SECRET_FILE = os.path.join(CONF_DIR, "wallet.conf")
+SECRET_CREDENTIAL = "/run/credentials/decentralchain-node.service/wallet.conf"
 TOKEN_FILE = os.path.join(DATA_DIR, "dashboard-token")
 NODE_API = "http://127.0.0.1:6869"
 # The networks the owner can choose at setup. "api" is the public node used to show the wider network.
@@ -510,13 +513,11 @@ def provision(phrase, name):
 # The chain itself (genesis, peers, protocol settings) comes from the packaged file.
 include file("{SHARE}/conf/{name}.conf")
 
+# The wallet password and seed, decrypted into memory for the node alone.
+include required(file("{SECRET_CREDENTIAL}"))
+
 dcc {{
   network.node-name = "{node_name}"
-
-  wallet {{
-    password = "{secrets.token_hex(24)}"
-    seed = "{base58(phrase.encode())}"
-  }}
 
   rest-api {{
     enable = yes
@@ -533,6 +534,11 @@ dcc {{
     except OSError:
         pass
     write_private(API_KEY_FILE, api_key + "\n")
+    write_private(SECRET_FILE, f'''dcc.wallet {{
+  password = "{secrets.token_hex(24)}"
+  seed = "{base58(phrase.encode())}"
+}}
+''')
     if snapshot_url(name) and not snapshot.has_chain_data(DATA_DIR):
         write_private(PENDING_CONF, conf)
         start_finish()

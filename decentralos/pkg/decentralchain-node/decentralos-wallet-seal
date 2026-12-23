@@ -1,0 +1,52 @@
+#!/bin/bash
+
+# Keep the node wallet's password and seed only as an encrypted systemd
+# credential, which decentralchain-node.service receives in memory. Run as root
+# by decentralos-wallet-seal.service. The dashboard writes new secrets to
+# wallet.conf; boxes set up by earlier versions have them in dcc.conf. The key is
+# systemd's (TPM2 when the computer has one, else a root-only key on this disk),
+# so a wallet cannot be moved to another computer by copying files: the recovery
+# phrase does that.
+
+set -euo pipefail
+
+conf_dir=${DCC_CONF_DIR:-/etc/decentralchain}
+sealed=${DCC_SEALED_WALLET:-/var/lib/decentralos/wallet.cred}
+secret=$conf_dir/wallet.conf
+include='include required(file("/run/credentials/decentralchain-node.service/wallet.conf"))'
+
+# The configuration folder belongs to the node's account, so everything in it is
+# touched as that account: a link planted there cannot make root write elsewhere.
+as_node() { setpriv --reuid=decentralchain --regid=decentralchain --clear-groups -- "$@"; }
+
+# Write stdin to a private file in one step.
+write_as_node() {
+  as_node tee "$1.tmp" >/dev/null
+  as_node chmod 640 "$1.tmp"
+  as_node mv "$1.tmp" "$1"
+}
+
+seal() {
+  install -d -m 700 "$(dirname "$sealed")"
+  as_node cat "$secret" | systemd-creds encrypt --name=wallet.conf - "$sealed.tmp"
+  mv "$sealed.tmp" "$sealed"
+  as_node rm -f "$conf_dir/wallet.conf"
+}
+
+for conf in "$conf_dir/dcc.conf" "$conf_dir/dcc.conf.pending"; do
+  as_node test -f "$conf" || continue
+  plain=$(as_node sed -nE 's/^[[:space:]]*(password|seed) = ("[^"]*")$/  \1 = \2/p' "$conf")
+  [[ -n $plain ]] || continue
+  printf 'dcc.wallet {\n%s\n}\n' "$plain" | write_as_node "$secret"
+  seal
+  # Only now that the encrypted copy exists, take the plain one out.
+  rest=$(as_node sed -E '/^[[:space:]]*(password|seed) = "/d' "$conf")
+  if [[ $rest != *"$include"* ]]; then
+    rest+=$'\n\n'$include
+  fi
+  printf '%s\n' "$rest" | write_as_node "$conf"
+done
+
+if as_node test -f "$secret"; then
+  seal
+fi
