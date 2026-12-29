@@ -70,6 +70,10 @@ HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")  # NetworkManager's shared-co
 LOCAL_NAME = "decentralos.local"
 STAKE_NEEDED = 1000  # DCC held or leased before a node may generate blocks
 CONFIRM_WORDS = 4  # words the owner types back to prove the recovery phrase was written down
+# The box is behind when it trails the public node by more than LAG_BLOCKS blocks
+# on LAG_REFRESHES refreshes of the public network in a row (30 seconds apart).
+LAG_BLOCKS = 10
+LAG_REFRESHES = 2
 UNIT = 10**8
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -320,11 +324,32 @@ def refresh_chain():
         chain = dict(previous, online=False)
 
 
+lag_refreshes = 0  # public network refreshes in a row that found this node behind
+
+
+def block_lag(view, height):
+    """Blocks the public node is ahead of this one. None when that is unknown: the
+    last height is kept when the public node stops answering, so it is not used."""
+    if not view.get("online") or view.get("network") != selected_chain():
+        return None
+    return max(0, view["height"] - height)  # this node can be ahead of a 30 second old view
+
+
+def track_lag():
+    global lag_refreshes
+    try:
+        lag = block_lag(chain, node("/node/status")["blockchainHeight"])
+    except Exception:
+        lag = None
+    lag_refreshes = lag_refreshes + 1 if lag is not None and lag > LAG_BLOCKS else 0
+
+
 def watch_chain():
     """Keep a picture of the public network, so the dashboard has something true
     to show while this node is still syncing, starting or stopped."""
     while True:
         refresh_chain()
+        track_lag()
         name = selected_chain()
         for _ in range(15):  # every 30 seconds, sooner if the owner has just chosen another network
             time.sleep(2)
@@ -613,6 +638,11 @@ def alerts(s):
     if s["state"] in ("syncing", "synced") and s["peers"] == 0 and net["online"]:
         add("warn", "Not connected to any other nodes yet",
             "This is normal for the first few minutes. If it lasts longer than half an hour, restart your router.")
+    # The current lag is checked too, so the warning clears as soon as the node has caught up.
+    if s["lag"] is not None and s["lag"] > LAG_BLOCKS and lag_refreshes >= LAG_REFRESHES:
+        add("warn", "Your node is behind the network",
+            f"It is {s['lag']:,} blocks behind. If it is still catching up, leave the box on. "
+            "If it was up to date before, restart your router.")
     if s["state"] == "syncing":
         add("info", "Catching up with the network",
             "Your node is downloading the blockchain. This can take many hours the first time. Leave the box on; nothing else is needed.")
@@ -652,7 +682,7 @@ def forging(address, details, state):
 
 def status(local=False):
     s = {
-        "configured": configured(), "state": "unconfigured", "height": 0, "peers": 0,
+        "configured": configured(), "state": "unconfigured", "height": 0, "peers": 0, "lag": None,
         "behind": 0, "progress": 0, "address": "", "balance": 0, "generating": 0,
         "needed": STAKE_NEEDED, "version": "", "forging": None,
     }
@@ -695,6 +725,8 @@ def status(local=False):
             active = run("systemctl", "is-active", SERVICE) in ("active", "activating")
             fresh = time.time() - os.path.getmtime(CONF) < 300
             s["state"] = "starting" if active or fresh else "offline"
+    if s["state"] in ("synced", "syncing"):  # only a node that answered has a height to compare
+        s["lag"] = block_lag(view, s["height"])
     s["chain"] = view
     s["alerts"] = alerts(s)
     return s
