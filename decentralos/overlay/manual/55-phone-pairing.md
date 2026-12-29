@@ -10,7 +10,7 @@ You don't need a screen or keyboard on the box to run a node. Pair your phone, a
 
 The phone stays paired: the next time, open the same page and it goes straight to the dashboard. Pair as many phones as you like.
 
-A paired phone works only on your home or office network. The dashboard never answers from the internet, so it can't be reached from outside. Anyone who opens it without pairing sees "Scan the QR code on your DecentralOS screen to connect this device."
+A paired phone works only on your home or office network. The dashboard never answers from the internet, so it can't be reached from outside. Anyone who opens it without pairing sees "Scan the QR code on your DecentralOS screen to connect this device." It also answers only to `decentralos.local` or the box's own address, not to other names for the box such as one your router gives it, so that a web page can't pose as your box's screen.
 
 ## What a phone can and can't do
 

@@ -97,8 +97,10 @@ class Web(Base):
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 
-    def request(self, path, body=None, peer="127.0.0.1", local=None, cookie=None, csrf=True, raw=None):
+    def request(self, path, body=None, peer="127.0.0.1", local=None, cookie=None, csrf=True, raw=None, host=None):
         headers = {"X-Test-Peer": peer}
+        if host:
+            headers["Host"] = host
         headers["X-Test-Local"] = local or ("10.42.0.1" if peer.startswith("10.42.0.") else "127.0.0.1")
         if cookie:
             headers["Cookie"] = cookie

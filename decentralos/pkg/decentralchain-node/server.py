@@ -49,6 +49,7 @@ OWNER_FILE = os.path.join(DATA_DIR, "owner-secret")
 SECRET_LENGTH = range(6, 129)
 FREE_TRIES = 5  # wrong entries before each further one has to wait
 NODE_API = "http://127.0.0.1:6869"
+IDLE_TIMEOUT = 30  # seconds a connection may stay silent before it is dropped
 # The networks the owner can choose at setup. "api" is the public node used to show the wider network.
 CHAINS = {
     "mainnet": {"label": "Mainnet", "api": "https://mainnet-node.decentralchain.io"},
@@ -70,6 +71,10 @@ HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")  # NetworkManager's shared-co
 LOCAL_NAME = "decentralos.local"
 STAKE_NEEDED = 1000  # DCC held or leased before a node may generate blocks
 CONFIRM_WORDS = 4  # words the owner types back to prove the recovery phrase was written down
+# The box is behind when it trails the public node by more than LAG_BLOCKS blocks
+# on LAG_REFRESHES refreshes of the public network in a row (30 seconds apart).
+LAG_BLOCKS = 10
+LAG_REFRESHES = 2
 UNIT = 10**8
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -320,11 +325,32 @@ def refresh_chain():
         chain = dict(previous, online=False)
 
 
+lag_refreshes = 0  # public network refreshes in a row that found this node behind
+
+
+def block_lag(view, height):
+    """Blocks the public node is ahead of this one. None when that is unknown: the
+    last height is kept when the public node stops answering, so it is not used."""
+    if not view.get("online") or view.get("network") != selected_chain():
+        return None
+    return max(0, view["height"] - height)  # this node can be ahead of a 30 second old view
+
+
+def track_lag():
+    global lag_refreshes
+    try:
+        lag = block_lag(chain, node("/node/status")["blockchainHeight"])
+    except Exception:
+        lag = None
+    lag_refreshes = lag_refreshes + 1 if lag is not None and lag > LAG_BLOCKS else 0
+
+
 def watch_chain():
     """Keep a picture of the public network, so the dashboard has something true
     to show while this node is still syncing, starting or stopped."""
     while True:
         refresh_chain()
+        track_lag()
         name = selected_chain()
         for _ in range(15):  # every 30 seconds, sooner if the owner has just chosen another network
             time.sleep(2)
@@ -417,6 +443,7 @@ def join_wifi(ssid, password):
     wifi_error = ""
     joining = True
     try:
+        known = ssid in run("nmcli", "-t", "-f", "NAME", "connection", "show").splitlines()
         time.sleep(2)  # let the reply reach a phone on the hotspot before the hotspot goes away
         run("nmcli", "connection", "down", HOTSPOT)
         cmd = ["nmcli", "device", "wifi", "connect", ssid] + (["password", password] if password else [])
@@ -434,7 +461,8 @@ def join_wifi(ssid, password):
         if ok:
             drop_hotspot()
         else:
-            run("nmcli", "connection", "delete", "id", ssid)  # forget it, so the setup hotspot comes back
+            if not known:  # forget what this attempt added, so the setup hotspot comes back
+                run("nmcli", "connection", "delete", "id", ssid)
             wifi_error = f"Could not join \u201c{ssid}\u201d. Check the password and try again."
     finally:
         joining = False
@@ -462,6 +490,8 @@ def publish_name():
 class Portal(BaseHTTPRequestHandler):
     """Port 80 on the setup hotspot: whatever page a phone asks for, send it to the dashboard.
     That is what makes phones pop the dashboard open by themselves after joining."""
+
+    timeout = IDLE_TIMEOUT
 
     def do_GET(self):
         self.send_response(302)
@@ -613,6 +643,11 @@ def alerts(s):
     if s["state"] in ("syncing", "synced") and s["peers"] == 0 and net["online"]:
         add("warn", "Not connected to any other nodes yet",
             "This is normal for the first few minutes. If it lasts longer than half an hour, restart your router.")
+    # The current lag is checked too, so the warning clears as soon as the node has caught up.
+    if s["lag"] is not None and s["lag"] > LAG_BLOCKS and lag_refreshes >= LAG_REFRESHES:
+        add("warn", "Your node is behind the network",
+            f"It is {s['lag']:,} blocks behind. If it is still catching up, leave the box on. "
+            "If it was up to date before, restart your router.")
     if s["state"] == "syncing":
         add("info", "Catching up with the network",
             "Your node is downloading the blockchain. This can take many hours the first time. Leave the box on; nothing else is needed.")
@@ -652,7 +687,7 @@ def forging(address, details, state):
 
 def status(local=False):
     s = {
-        "configured": configured(), "state": "unconfigured", "height": 0, "peers": 0,
+        "configured": configured(), "state": "unconfigured", "height": 0, "peers": 0, "lag": None,
         "behind": 0, "progress": 0, "address": "", "balance": 0, "generating": 0,
         "needed": STAKE_NEEDED, "version": "", "forging": None,
     }
@@ -695,6 +730,8 @@ def status(local=False):
             active = run("systemctl", "is-active", SERVICE) in ("active", "activating")
             fresh = time.time() - os.path.getmtime(CONF) < 300
             s["state"] = "starting" if active or fresh else "offline"
+    if s["state"] in ("synced", "syncing"):  # only a node that answered has a height to compare
+        s["lag"] = block_lag(view, s["height"])
     s["chain"] = view
     s["alerts"] = alerts(s)
     return s
@@ -712,6 +749,7 @@ def qr_svg(text):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "DecentralOS"
+    timeout = IDLE_TIMEOUT
     pending_phrase = None
     pending_positions = ()
     lock = threading.Lock()
@@ -727,6 +765,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def local(self):
         return self.peer().is_loopback
+
+    def known_host(self):
+        """Whether the browser asked for this box by one of its own names. A web page
+        can point its own name at the box (DNS rebinding); opened on the box's screen
+        it would otherwise count as the owner."""
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1:
+            return False
+        host = hosts[0].strip().lower().removesuffix(f":{self.server.server_port}")
+        return host in ("127.0.0.1", "localhost", LOCAL_NAME, self.local_ip())
 
     def on_hotspot(self):
         """Really a client of the setup hotspot. The address alone proves nothing:
@@ -765,6 +813,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        # Another site must not put the dashboard in a frame and steer the owner's clicks.
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         for k, v in headers:
             self.send_header(k, v)
         self.end_headers()
@@ -780,6 +831,8 @@ class Handler(BaseHTTPRequestHandler):
         return ("Set-Cookie", f"dos={token()}; Max-Age=31536000; HttpOnly; SameSite=Strict; Path=/")
 
     def do_GET(self):
+        if not self.known_host():
+            return self.send(403, "<h2>Open the dashboard at decentralos.local or the box's address.</h2>", "text/html")
         url = urlparse(self.path)
         query = parse_qs(url.query)
         role = self.role(query)
@@ -826,6 +879,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, "{}")
 
     def do_POST(self):
+        if not self.known_host():
+            return self.json({"error": "forbidden"}, 403)
         url = urlparse(self.path)
         role = self.role({})
         # A custom header cannot be sent cross-site without a preflight we never grant,

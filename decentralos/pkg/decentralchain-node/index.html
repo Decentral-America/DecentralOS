@@ -92,7 +92,8 @@
     <div class="grid">
       <div class="card"><h2>Network status</h2>
         <div class="row"><div><div class="big" id="height">–</div><div class="dim small">current block</div></div>
-        <div><div class="big" id="peers">–</div><div class="dim small">nodes connected</div></div></div>
+        <div><div class="big" id="peers">–</div><div class="dim small">nodes connected</div></div>
+        <div><div class="big" id="lag">–</div><div class="dim small">blocks behind</div></div></div>
         <p class="dim small" id="netline" style="margin-bottom:0"></p>
       </div>
 
@@ -309,6 +310,7 @@ function render(s) {
 
   $('height').textContent = s.height ? num(s.height) : '–';
   $('peers').textContent = s.height ? s.peers : '–';
+  $('lag').textContent = s.lag == null ? '–' : num(s.lag);
   $('netline').textContent = s.net.ip ? 'This box is at ' + s.net.ip + ' on your network.' : '';
   $('balance').textContent = s.address ? num(s.balance) : '–';
   $('address').textContent = s.address;
