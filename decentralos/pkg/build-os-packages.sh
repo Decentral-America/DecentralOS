@@ -12,7 +12,12 @@ src=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-git clone -q --depth 1 https://github.com/omacom/omarchy-pkgs "$work/pkgs"
+# The recipes are pinned: upstream changes them for newer Omarchy sources than ours. Raise this together
+# with an upstream merge (and the omarchy-pkgs ref in DecentralOS-iso's workflow).
+PKGS_REF=7b8356517ba0d80f2b21b3c3f97cd9336789bed8
+git init -q "$work/pkgs"
+git -C "$work/pkgs" fetch -q --depth 1 https://github.com/omacom/omarchy-pkgs "$PKGS_REF"
+git -C "$work/pkgs" checkout -q FETCH_HEAD
 
 # Same version as upstream's recipe, with a release number that only ever grows.
 rel=$(date -u +%Y%m%d%H%M)
