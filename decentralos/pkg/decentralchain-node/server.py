@@ -49,6 +49,7 @@ OWNER_FILE = os.path.join(DATA_DIR, "owner-secret")
 SECRET_LENGTH = range(6, 129)
 FREE_TRIES = 5  # wrong entries before each further one has to wait
 NODE_API = "http://127.0.0.1:6869"
+IDLE_TIMEOUT = 30  # seconds a connection may stay silent before it is dropped
 # The networks the owner can choose at setup. "api" is the public node used to show the wider network.
 CHAINS = {
     "mainnet": {"label": "Mainnet", "api": "https://mainnet-node.decentralchain.io"},
@@ -442,6 +443,7 @@ def join_wifi(ssid, password):
     wifi_error = ""
     joining = True
     try:
+        known = ssid in run("nmcli", "-t", "-f", "NAME", "connection", "show").splitlines()
         time.sleep(2)  # let the reply reach a phone on the hotspot before the hotspot goes away
         run("nmcli", "connection", "down", HOTSPOT)
         cmd = ["nmcli", "device", "wifi", "connect", ssid] + (["password", password] if password else [])
@@ -459,7 +461,8 @@ def join_wifi(ssid, password):
         if ok:
             drop_hotspot()
         else:
-            run("nmcli", "connection", "delete", "id", ssid)  # forget it, so the setup hotspot comes back
+            if not known:  # forget what this attempt added, so the setup hotspot comes back
+                run("nmcli", "connection", "delete", "id", ssid)
             wifi_error = f"Could not join \u201c{ssid}\u201d. Check the password and try again."
     finally:
         joining = False
@@ -487,6 +490,8 @@ def publish_name():
 class Portal(BaseHTTPRequestHandler):
     """Port 80 on the setup hotspot: whatever page a phone asks for, send it to the dashboard.
     That is what makes phones pop the dashboard open by themselves after joining."""
+
+    timeout = IDLE_TIMEOUT
 
     def do_GET(self):
         self.send_response(302)
@@ -744,6 +749,7 @@ def qr_svg(text):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "DecentralOS"
+    timeout = IDLE_TIMEOUT
     pending_phrase = None
     pending_positions = ()
     lock = threading.Lock()
@@ -759,6 +765,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def local(self):
         return self.peer().is_loopback
+
+    def known_host(self):
+        """Whether the browser asked for this box by one of its own names. A web page
+        can point its own name at the box (DNS rebinding); opened on the box's screen
+        it would otherwise count as the owner."""
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1:
+            return False
+        host = hosts[0].strip().lower().removesuffix(f":{self.server.server_port}")
+        return host in ("127.0.0.1", "localhost", LOCAL_NAME, self.local_ip())
 
     def on_hotspot(self):
         """Really a client of the setup hotspot. The address alone proves nothing:
@@ -797,6 +813,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        # Another site must not put the dashboard in a frame and steer the owner's clicks.
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         for k, v in headers:
             self.send_header(k, v)
         self.end_headers()
@@ -812,6 +831,8 @@ class Handler(BaseHTTPRequestHandler):
         return ("Set-Cookie", f"dos={token()}; Max-Age=31536000; HttpOnly; SameSite=Strict; Path=/")
 
     def do_GET(self):
+        if not self.known_host():
+            return self.send(403, "<h2>Open the dashboard at decentralos.local or the box's address.</h2>", "text/html")
         url = urlparse(self.path)
         query = parse_qs(url.query)
         role = self.role(query)
@@ -858,6 +879,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, "{}")
 
     def do_POST(self):
+        if not self.known_host():
+            return self.json({"error": "forbidden"}, 403)
         url = urlparse(self.path)
         role = self.role({})
         # A custom header cannot be sent cross-site without a preflight we never grant,

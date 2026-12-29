@@ -1,6 +1,7 @@
-"""Phone pairing, access control and the CSRF header (ECO-338, ECO-332)."""
+"""Phone pairing, access control, the Host check and the CSRF header (ECO-338, ECO-332, ECO-330)."""
 
 import http.client
+import socket
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
@@ -61,6 +62,80 @@ class Pairing(Web):
         for kind in ("pair", "hotspot"):
             self.assertEqual(self.request(f"/api/qr?kind={kind}", peer=PHONE, cookie=cookie)[0], 403)
             self.assertEqual(self.request(f"/api/qr?kind={kind}")[0], 200)
+
+    def test_cross_origin_preflight_is_never_granted(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.request("OPTIONS", "/api/setup", headers={"Origin": "http://evil.example",
+                                                       "Access-Control-Request-Method": "POST",
+                                                       "Access-Control-Request-Headers": "x-decentralos"})
+        r = conn.getresponse()
+        self.assertEqual(r.status, 501)
+        self.assertEqual([h for h, _ in r.getheaders() if h.lower().startswith("access-control-")], [])
+
+    def test_pages_cannot_be_framed_by_another_site(self):
+        _, headers, _ = self.request("/")
+        self.assertEqual(headers["X-Frame-Options"], "DENY")
+        self.assertEqual(headers["Content-Security-Policy"], "frame-ancestors 'none'")
+
+    def test_silent_connection_is_dropped(self):
+        self.assertEqual((self.s.Handler.timeout, self.s.Portal.timeout), (30, 30))
+        self.handler.timeout = 0.2
+        with socket.create_connection(("127.0.0.1", self.httpd.server_port), timeout=10) as conn:
+            self.assertEqual(conn.recv(1), b"")
+
+
+class HostHeader(Web):
+    """DNS rebinding: a web page points its own name at the box, so the request
+    arrives from loopback (the box's browser) but carries the page's name."""
+
+    def test_foreign_host_gets_neither_the_token_nor_the_phrase(self):
+        port = self.httpd.server_port
+        for host in (f"evil.example:{port}", "evil.example", f"127.0.0.1.evil.example:{port}",
+                     f"decentralos.local.evil.example:{port}", f"0.0.0.0:{port}", "127.0.0.1:1"):
+            for path in ("/", "/api/status", "/api/setup/phrase", "/api/qr?kind=pair", "/api/wifi"):
+                code, headers, body = self.request(path, host=host)
+                self.assertEqual(code, 403, (host, path))
+                self.assertNotIn("home_link", body)
+                self.assertNotIn(self.s.token(), body + str(headers))
+        self.assertIsNone(self.s.Handler.pending_phrase)
+
+    def test_foreign_host_cannot_post(self):
+        joined = []
+        self.s.join_wifi = lambda *a: joined.append(a)
+        for path in ("/api/setup", "/api/seed", "/api/wifi"):
+            self.assertEqual(self.post(path, {"ssid": "x"}, host="evil.example")[0], 403, path)
+        self.assertEqual(joined, [])
+
+    def test_foreign_host_cannot_set_the_pairing_cookie(self):
+        code, headers, _ = self.request("/?t=" + self.s.token(), peer=PHONE, host="evil.example")
+        self.assertEqual(code, 403)
+        self.assertIsNone(headers["Set-Cookie"])
+
+    def test_the_boxes_own_names_are_answered(self):
+        port = self.httpd.server_port
+        for name in ("127.0.0.1", "localhost", "decentralos.local", "DecentralOS.local", "192.168.1.20"):
+            for host in (name, f"{name}:{port}"):
+                code = self.request("/api/status", host=host, local="192.168.1.20")[0]
+                self.assertEqual(code, 200, host)
+
+    def test_the_hotspot_address_is_answered_on_the_hotspot(self):
+        self.nmcli["--active"] = "decentralos-setup"
+        host = f"10.42.0.1:{self.httpd.server_port}"
+        self.assertEqual(self.request("/api/status", peer=HOT, host=host)[0], 200)
+
+    def test_another_address_is_refused(self):
+        self.assertEqual(self.request("/api/status", host="192.168.1.99")[0], 403)
+
+    def test_missing_or_repeated_host_is_refused(self):
+        for hosts in ((), ("127.0.0.1", "evil.example"), ("evil.example", "127.0.0.1")):
+            conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=10)
+            self.addCleanup(conn.close)
+            conn.putrequest("GET", "/api/status", skip_host=True)
+            for host in hosts:
+                conn.putheader("Host", host)
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status, 403, hosts)
 
 
 class HotspotClients(Web):

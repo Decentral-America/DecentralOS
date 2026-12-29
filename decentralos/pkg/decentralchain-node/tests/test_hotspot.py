@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import unittest
+from unittest import mock
 
 from support import PKG, Web
 
@@ -80,6 +81,21 @@ class Lifecycle(Web):
         self.nmcli["NAME,TYPE"] = "Home:802-11-wireless"
         self.s.hotspot_tick()
         self.assertEqual(self.started(), [])
+
+    def failed_join(self, saved):
+        self.nmcli["NAME connection show"] = saved
+        with mock.patch.object(self.s.time, "sleep"), \
+             mock.patch.object(self.s.subprocess, "run", return_value=subprocess.CompletedProcess([], 4)):
+            self.s.join_wifi("Office", "wrong password")
+        return "nmcli connection delete id Office" in self.commands
+
+    def test_failed_join_forgets_the_network_it_added(self):
+        self.assertTrue(self.failed_join("lo"))
+        self.assertIn("Office", self.s.wifi_error)
+
+    def test_failed_join_keeps_a_connection_that_was_already_there(self):
+        self.assertFalse(self.failed_join("lo\nOffice"))
+        self.assertIn("Office", self.s.wifi_error)
 
 
 class Label(Web):
