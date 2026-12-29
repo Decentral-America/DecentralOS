@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Build the OS itself (this checkout, expected to be the rebranded main branch)
+# Build the OS itself (this checkout, with decentralos/rebrand.sh already applied)
 # into packages, using upstream's own package recipes. Publishing these in our
 # repository is what keeps a system update from replacing DecentralOS with
 # stock Omarchy. Usage: build-os-packages.sh <output-dir>

@@ -2,10 +2,10 @@ name: DecentralOS dashboard tests
 
 on:
   pull_request:
-    branches: [decentralos-src, main]
+    branches: [dev, main]
     paths: ['decentralos/**', '.github/workflows/decentralos-dashboard-tests.yml']
   push:
-    branches: [decentralos-src, main]
+    branches: [dev, main]
     paths: ['decentralos/**', '.github/workflows/decentralos-dashboard-tests.yml']
 
 permissions:

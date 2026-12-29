@@ -5,7 +5,7 @@ DecentralOS has two release channels. Each is a pacman repository published as t
 | Channel | Built from | GitHub release |
 |---|---|---|
 | stable | `main` | `packages` |
-| rc | `main-rc` | `packages-rc` (pre-release) |
+| rc | `dev`, by a manual run | `packages-rc` (pre-release) |
 
 ## Mapping to the OS update channel
 
@@ -24,8 +24,10 @@ All channels install `omarchy-dev` and `omarchy-settings-dev`, the only OS packa
 
 ## Publishing
 
-1. Release candidate: `decentralos/release.sh rc`, then `git push origin main-rc`.
-2. Stable: `decentralos/release.sh`, then `git push origin main`.
+`dev` is where changes land. `main` marks the released commit: the two are the same commit right after a release. Neither branch carries the rebrand; the package and ISO builds apply `decentralos/rebrand.sh` to their checkout.
+
+1. Release candidate: `gh workflow run decentralos-packages.yml --ref dev`.
+2. Stable: fast-forward `main` to `dev` (`git push origin origin/dev:main`).
 
 Publish a release candidate before anyone switches to rc: until `packages-rc` exists, a box on rc cannot refresh its package databases.
 

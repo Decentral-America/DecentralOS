@@ -1,10 +1,10 @@
 name: Upstream Omarchy sync
 
 # When Omarchy or omarchy-iso publishes a release, try it against the DecentralOS
-# layer. A clean OS merge becomes a pull request into decentralos-src. A conflict
+# layer. A clean OS merge becomes a pull request into dev. A conflict
 # or a layer that no longer applies fails the run, which is the alert: GitHub
 # notifies the repository's watchers, and ALERT_WEBHOOK_URL is called if set.
-# Scheduled runs only happen once this file is on the default branch (release.sh).
+# Scheduled runs only happen once this file is on the default branch (main).
 
 on:
   schedule:
@@ -28,18 +28,18 @@ jobs:
         include:
           - name: os
             repo: Decentral-America/DecentralOS
-            base: decentralos-src
+            base: dev
             upstream: omacom/omarchy
           - name: iso
             repo: Decentral-America/DecentralOS-iso
-            base: decentralos
+            base: dev
             upstream: omacom/omarchy-iso
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: decentralos-src
+          ref: dev
           path: tools
       - uses: actions/checkout@v4
         with:
@@ -73,7 +73,7 @@ jobs:
           git ls-remote --exit-code --heads origin "$branch" >/dev/null && exit 0
           git push -q origin "$branch"
           gh pr create --base "${{ matrix.base }}" --head "$branch" --title "Merge Omarchy $TAG" \
-            --body "Omarchy $TAG merges cleanly and the DecentralOS layer applies. After merging, run decentralos/release.sh."
+            --body "Omarchy $TAG merges cleanly and the DecentralOS layer applies. After merging, promote dev to main to release (docs/release-channels.md)."
       - name: Alert
         if: failure()
         env:

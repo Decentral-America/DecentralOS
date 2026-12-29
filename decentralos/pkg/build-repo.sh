@@ -2,7 +2,7 @@
 
 # Build the DecentralOS pacman repository: the packages in this folder plus the
 # DecentralOS builds of the OS packages. Run on Arch (CI does this on every
-# push to main or main-rc). Usage: decentralos/pkg/build-repo.sh [output-dir]
+# push to main). Usage: decentralos/pkg/build-repo.sh [output-dir]
 # RELEASE picks the channel's repository: packages (stable) or packages-rc.
 
 set -euo pipefail

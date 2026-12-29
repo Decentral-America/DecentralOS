@@ -3,12 +3,13 @@ name: DecentralOS packages
 # Builds the DecentralOS pacman repository (node package plus our builds of the
 # OS packages) and publishes it as the assets of a release, which the
 # [decentralos] pacman repository on devices points at: `packages` (stable) from
-# main, `packages-rc` from main-rc or any other ref (docs/release-channels.md).
+# main, `packages-rc` from a manual run on any other ref (docs/release-channels.md).
+# The rebrand is applied to the checkout here, at build time; no branch carries it.
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, main-rc]
+    branches: [main]
 
 permissions:
   contents: write
@@ -39,6 +40,7 @@ jobs:
         run: |
           chown -R build .
           sudo -u build git config --global --add safe.directory '*'
+          sudo -u build bash decentralos/rebrand.sh
           sudo -u build --preserve-env=GH_TOKEN,DECENTRALOS_SIGNING_KEY,RELEASE bash decentralos/pkg/build-repo.sh /home/build/repo
       - name: Publish repository
         env:
